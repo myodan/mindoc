@@ -10,8 +10,15 @@ export default defineConfig({
     ".agents/skills/**",
     ".claude/skills/**",
     "convex/_generated/**",
+    "src/paraglide/**",
   ],
-  jsPlugins: ["@convex-dev/eslint-plugin"],
+  jsPlugins: [
+    "@convex-dev/eslint-plugin",
+    { name: "paraglide", specifier: "@inlang/paraglide-js/eslint" },
+  ],
+  rules: {
+    "paraglide/no-dynamic-message-access": ["error", { messageModuleDirectories: ["paraglide"] }],
+  },
   overrides: [
     {
       files: ["**/convex/**/*.ts"],
