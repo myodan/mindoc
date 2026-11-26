@@ -1,0 +1,15 @@
+allowBuilds:
+  esbuild: true
+permissions:
+  "@tanstack/ai":
+    skills: true
+  "@tanstack/highlight":
+    skills: true
+  "@tanstack/markdown":
+    skills: true
+  "@tanstack/react-router":
+    skills: true
+  "@tanstack/react-start":
+    skills: true
+  "@tanstack/react-table":
+    skills: true
