@@ -1,10 +1,10 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { usePaginatedQuery, useQuery } from "convex/react";
-import { BookOpen, ChevronRight, CircleAlert, Clipboard, FileText, Settings } from "lucide-react";
+import { BookOpen, ChevronRight, CircleAlert, Clipboard, FileText } from "lucide-react";
 import { useDeferredValue, useState } from "react";
 
 import { Alert, AlertDescription } from "~/components/ui/alert";
-import { Button, buttonVariants } from "~/components/ui/button";
+import { Button } from "~/components/ui/button";
 import {
   Card,
   CardAction,
@@ -22,13 +22,12 @@ import {
 } from "~/components/ui/empty";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { NativeSelect, NativeSelectOption } from "~/components/ui/native-select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
-import { KnowledgeAdmin } from "../knowledge-admin";
-import { KnowledgeDocument } from "../knowledge-document";
+import { KnowledgeDocument } from "../features/knowledge/components/knowledge-document.js";
 import * as m from "../paraglide/messages.js";
 import { getLocale } from "../paraglide/runtime.js";
 
@@ -36,7 +35,6 @@ type KnowledgeSearch = {
   document?: string;
   version?: string;
   chunk?: string;
-  tab?: "manage";
 };
 
 function routeId(value: unknown) {
@@ -48,7 +46,6 @@ export const Route = createFileRoute("/knowledge")({
     document: routeId(search.document),
     version: routeId(search.version),
     chunk: routeId(search.chunk),
-    tab: search.tab === "manage" ? "manage" : undefined,
   }),
   component: KnowledgePage,
   errorComponent: ({ reset }) => (
@@ -66,11 +63,10 @@ export const Route = createFileRoute("/knowledge")({
 });
 
 function KnowledgePage() {
-  const { document, version, chunk, tab } = Route.useSearch();
+  const { document, version, chunk } = Route.useSearch();
   const access = useQuery(api.knowledgeAccess.access, {});
   const [selectedId, setSelectedId] = useState("");
   const [query, setQuery] = useState("");
-  const manage = tab === "manage";
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-4 py-6 sm:px-6">
@@ -81,15 +77,6 @@ function KnowledgePage() {
           </h1>
           <p className="text-muted-foreground text-sm">{m.maple_dolphin_candle()}</p>
         </div>
-        {access?.role === "admin" && !manage && (
-          <Link
-            to="/knowledge"
-            search={{ tab: "manage" }}
-            className={buttonVariants({ variant: "outline" })}
-          >
-            <Settings data-icon="inline-start" /> {m.silver_walnut_sparrow()}
-          </Link>
-        )}
       </header>
       {access === undefined ? (
         <Loading>{m.cloudy_meadow_coin()}</Loading>
@@ -100,24 +87,6 @@ function KnowledgePage() {
         </Alert>
       ) : access.role === null ? (
         <PendingApproval key={access.userId} accountId={access.userId} />
-      ) : manage ? (
-        <>
-          <Link
-            to="/knowledge"
-            search={{}}
-            className={buttonVariants({ variant: "ghost", className: "self-start" })}
-          >
-            {m.peach_raven_fern()}
-          </Link>
-          {access.role === "admin" ? (
-            <KnowledgeAdmin />
-          ) : (
-            <Alert>
-              <CircleAlert />
-              <AlertDescription>{m.olive_comet_pillow()}</AlertDescription>
-            </Alert>
-          )}
-        </>
       ) : document || version || chunk ? (
         <KnowledgeDocument documentId={document} versionId={version} chunkId={chunk} />
       ) : (
@@ -218,18 +187,20 @@ function KnowledgeLibrary({
       <FieldGroup className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <Field>
           <FieldLabel htmlFor="knowledge-collection">{m.linen_meadow_beetle()}</FieldLabel>
-          <NativeSelect
-            id="knowledge-collection"
-            value={selected._id}
-            onChange={(event) => onSelect(event.target.value)}
-            className="w-full"
-          >
-            {collections.map((collection) => (
-              <NativeSelectOption key={collection._id} value={collection._id}>
-                {collection.name}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+          <Select value={selected._id} onValueChange={(value) => onSelect(value ?? "")}>
+            <SelectTrigger id="knowledge-collection" className="w-full">
+              <SelectValue>{selected.name}</SelectValue>
+            </SelectTrigger>
+            <SelectContent alignItemWithTrigger={false}>
+              <SelectGroup>
+                {collections.map((collection) => (
+                  <SelectItem key={collection._id} value={collection._id}>
+                    {collection.name}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
         </Field>
         <Field>
           <FieldLabel htmlFor="knowledge-search">{m.saffron_eagle_stone()}</FieldLabel>

@@ -5,7 +5,7 @@ import { createFunctionHandle } from "convex/server";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { api, components, internal } from "./_generated/api";
-import { readableVersion, viewer } from "./knowledgeAccess";
+import { readableCollection, readableVersion, viewer } from "./knowledgeAccess";
 import schema from "./schema";
 
 const modules = import.meta.glob(["./**/*.ts", "./_generated/*.js", "!./**/*.test.ts"]);
@@ -66,14 +66,13 @@ test("knowledge approval and group policies gate existing sessions", async () =>
   const { t, admin, employee, employeeId } = await setup();
   const groupId = await admin.mutation(knowledge.createGroup, { name: " Engineering " });
   const general = await admin.mutation(knowledge.createCollection, { name: "All staff" });
-  const restricted = await admin.mutation(knowledge.createCollection, {
-    name: "Runbooks",
-    groupId,
-  });
+  const restricted = await t.run((ctx) =>
+    ctx.db.insert("knowledgeCollections", { name: "Runbooks", groupId }),
+  );
   expect(await admin.query(knowledge.groups)).toEqual([{ _id: groupId, name: "Engineering" }]);
   expect(await admin.query(knowledge.collections)).toEqual([
     { _id: general, name: "All staff" },
-    { _id: restricted, name: "Runbooks", groupId },
+    { _id: restricted, name: "Runbooks" },
   ]);
   expect(await t.query(knowledge.access)).toBeNull();
   expect(await t.query(knowledge.collections)).toEqual([]);
@@ -82,6 +81,7 @@ test("knowledge approval and group policies gate existing sessions", async () =>
   expect((await admin.query(knowledge.staff, { paginationOpts })).page).toContainEqual({
     _id: employeeId,
     username: "other-account",
+    name: null,
     role: null,
   });
 
@@ -106,7 +106,7 @@ test("knowledge approval and group policies gate existing sessions", async () =>
   await admin.mutation(knowledge.setGroupMember, { groupId, userId: employeeId, member: true });
   await admin.mutation(knowledge.setGroupMember, { groupId, userId: employeeId, member: true });
   expect((await admin.query(knowledge.groupMembers, { groupId, paginationOpts })).page).toEqual([
-    { _id: employeeId, username: "other-account" },
+    { _id: employeeId, username: "other-account", name: null },
   ]);
   expect((await employee.query(knowledge.collections)).map(({ _id }) => _id)).toEqual([
     general,
@@ -114,7 +114,9 @@ test("knowledge approval and group policies gate existing sessions", async () =>
   ]);
   await admin.mutation(knowledge.setGroupMember, { groupId, userId: employeeId, member: false });
   expect((await employee.query(knowledge.collections)).map(({ _id }) => _id)).toEqual([general]);
-  await admin.mutation(knowledge.setCollectionGroup, { collectionId: restricted, groupId: null });
+  await admin.mutation(knowledge.setCollectionPolicy, {
+    collectionId: restricted, policy: { allStaff: true, groupIds: [] },
+  });
   expect((await employee.query(knowledge.collections)).map(({ _id }) => _id)).toEqual([
     general,
     restricted,
@@ -122,6 +124,72 @@ test("knowledge approval and group policies gate existing sessions", async () =>
   await admin.mutation(knowledge.setStaffRole, { userId: employeeId, role: null });
   expect(await employee.query(knowledge.access)).toEqual({ userId: employeeId, role: null });
   expect(await employee.query(knowledge.collections)).toEqual([]);
+});
+
+test("restricted access accepts any selected department or a direct grant, but still requires approval", async () => {
+  const { t, admin, employee, employeeId } = await setup();
+  const first = await admin.mutation(knowledge.createGroup, { name: "Research" });
+  const second = await admin.mutation(knowledge.createGroup, { name: "Operations" });
+  const policy = { allStaff: false, groupIds: [first, second] };
+  const collectionId = await admin.mutation(knowledge.createCollection, { name: "Policies", policy });
+  const direct = { collectionId, userId: employeeId };
+  const profile = { userId: employeeId, name: "  Kim Min  ", groupIds: [second] };
+  const canRead = () =>
+    employee.query(async (ctx) => !!(await readableCollection(ctx, await viewer(ctx), collectionId)));
+  const visible = async () => (await employee.query(knowledge.collections)).map(({ _id }) => _id);
+
+  await expect(employee.mutation(knowledge.setStaffProfile, profile)).rejects.toThrow(/administrator/i);
+  await expect(employee.query(knowledge.staffProfile, { userId: employeeId })).rejects.toThrow(/administrator/i);
+  await expect(employee.query(knowledge.collectionPolicies)).rejects.toThrow(/administrator/i);
+  await expect(employee.query(knowledge.searchStaff, { text: "", target: { collectionId } }))
+    .rejects.toThrow(/administrator/i);
+  expect(await admin.query(knowledge.searchGroups, { text: "oper" }))
+    .toEqual([{ _id: second, name: "Operations" }]);
+  await expect(admin.mutation(knowledge.setDirectCollectionUser, { ...direct, granted: true }))
+    .rejects.toThrow(/approved staff/i);
+  await admin.mutation(knowledge.setStaffProfile, profile);
+  expect(await admin.query(knowledge.staffProfile, { userId: employeeId }))
+    .toEqual({ name: "Kim Min", groupIds: [second] });
+  expect(await canRead()).toBe(false);
+
+  await admin.mutation(knowledge.setStaffRole, { userId: employeeId, role: "employee" });
+  for (const text of ["Kim", "OTHER-ACCOUNT", employeeId]) {
+    expect(await admin.query(knowledge.searchStaff, { text, target: { collectionId } }))
+      .toEqual([{ _id: employeeId, username: "other-account", name: "Kim Min" }]);
+  }
+  expect(await canRead()).toBe(true);
+  expect(await visible()).toEqual([collectionId]);
+  await admin.mutation(knowledge.setStaffProfile, { userId: employeeId, groupIds: [first] });
+  expect(await canRead()).toBe(true);
+  expect((await admin.query(knowledge.groupMembers, { groupId: second, paginationOpts })).page)
+    .toEqual([]);
+  expect((await admin.query(knowledge.groupMembers, { groupId: first, paginationOpts })).page)
+    .toEqual([{ _id: employeeId, username: "other-account", name: "Kim Min" }]);
+  await admin.mutation(knowledge.setStaffProfile, { ...profile, name: null, groupIds: [] });
+  expect(await canRead()).toBe(false);
+  expect(await visible()).toEqual([]);
+
+  await expect(employee.mutation(knowledge.setDirectCollectionUser, { ...direct, granted: true }))
+    .rejects.toThrow(/administrator/i);
+  await expect(employee.query(knowledge.directCollectionUsers, { collectionId, paginationOpts }))
+    .rejects.toThrow(/administrator/i);
+  await admin.mutation(knowledge.setDirectCollectionUser, { ...direct, granted: true });
+  expect(await admin.query(knowledge.searchStaff, { text: "other-account", target: { collectionId } }))
+    .toEqual([]);
+  expect(await canRead()).toBe(true);
+  expect(await visible()).toEqual([collectionId]);
+  await admin.mutation(knowledge.setCollectionPolicy, {
+    collectionId, policy: { allStaff: false, groupIds: [] },
+  });
+  expect(await canRead()).toBe(true);
+  await admin.mutation(knowledge.setStaffRole, { userId: employeeId, role: null });
+  expect(await canRead()).toBe(false);
+  expect(await visible()).toEqual([]);
+  await admin.mutation(knowledge.setDirectCollectionUser, { ...direct, granted: false });
+  await admin.mutation(knowledge.setStaffRole, { userId: employeeId, role: "employee" });
+  expect(await canRead()).toBe(false);
+  expect(await visible()).toEqual([]);
+  expect(await t.query(knowledge.collections)).toEqual([]);
 });
 
 test("bootstrap is single-use and only a different remaining admin allows demotion", async () => {
@@ -177,7 +245,7 @@ test("historical ready versions require current collection access and publicatio
   const groupId = await admin.mutation(knowledge.createGroup, { name: "Engineering" });
   const collectionId = await admin.mutation(knowledge.createCollection, {
     name: "Runbooks",
-    groupId,
+    policy: { allStaff: false, groupIds: [groupId] },
   });
   const { documentId, oldVersionId, currentVersionId } = await t.run(async (ctx) => {
     const newDocumentId = await ctx.db.insert("knowledgeDocuments", {

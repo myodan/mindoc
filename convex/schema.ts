@@ -18,6 +18,10 @@ export const chatOutcome = v.union(
 );
 
 export const knowledgeRole = v.union(v.literal("employee"), v.literal("admin"));
+export const knowledgeCollectionPolicy = v.object({
+  allStaff: v.boolean(),
+  groupIds: v.array(v.id("knowledgeGroups")),
+});
 export const knowledgeFormat = v.union(v.literal("pdf"), v.literal("docx"), v.literal("markdown"));
 export const knowledgeVersionStatus = v.union(
   v.literal("queued"),
@@ -35,10 +39,13 @@ export const knowledgeChunkContent = v.object({
 export const knowledgeAuditKind = v.union(
   v.literal("bootstrap"),
   v.literal("staff_changed"),
+  v.literal("staff_profile_changed"),
   v.literal("group_created"),
   v.literal("membership_changed"),
   v.literal("collection_created"),
   v.literal("collection_policy_changed"),
+  v.literal("collection_user_granted"),
+  v.literal("collection_user_revoked"),
   v.literal("document_registered"),
   v.literal("document_replaced"),
   v.literal("document_withdrawn"),
@@ -54,11 +61,14 @@ export const knowledgeAnswerOutcome = v.union(
 
 export default defineSchema({
   users: defineTable({
+    name: v.optional(v.string()),
     fileQuotaBytes: v.optional(v.number()),
     fileBytesUsed: v.optional(v.number()),
     fileCount: v.optional(v.number()),
     knowledgeRole: v.optional(knowledgeRole),
-  }).index("by_knowledgeRole", ["knowledgeRole"]),
+  })
+    .index("by_knowledgeRole", ["knowledgeRole"])
+    .searchIndex("search_name", { searchField: "name", filterFields: ["knowledgeRole"] }),
   userFiles: defineTable({
     ownerId: v.id("users"),
     storageId: v.id("_storage"),
@@ -95,8 +105,16 @@ export default defineSchema({
     .index("by_groupId_and_userId", ["groupId", "userId"]),
   knowledgeCollections: defineTable({
     name: v.string(),
+    accessPolicy: v.optional(knowledgeCollectionPolicy),
+    // Collections created before multi-department access keep their original policy.
     groupId: v.optional(v.id("knowledgeGroups")),
   }),
+  knowledgeCollectionGrants: defineTable({
+    collectionId: v.id("knowledgeCollections"),
+    userId: v.id("users"),
+  })
+    .index("by_collectionId_and_userId", ["collectionId", "userId"])
+    .index("by_userId_and_collectionId", ["userId", "collectionId"]),
   knowledgeDocuments: defineTable({
     collectionId: v.id("knowledgeCollections"),
     title: v.string(),

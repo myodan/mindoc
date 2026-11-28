@@ -9,18 +9,20 @@ import {
   useLocation,
   useSearch,
 } from "@tanstack/react-router";
-import { AuthLoading, Authenticated, Unauthenticated, usePaginatedQuery } from "convex/react";
+import { AuthLoading, Authenticated, Unauthenticated, usePaginatedQuery, useQuery } from "convex/react";
 import {
   BookOpen,
   ChevronsUpDown,
   CircleAlert,
   CircleUserRound,
   FolderOpen,
+  Languages,
   LogOut,
   Menu,
   MessageCircle,
   MessagesSquare,
   Plus,
+  Settings,
 } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
@@ -60,7 +62,8 @@ import {
 import { Spinner } from "~/components/ui/spinner";
 
 import { api } from "../../convex/_generated/api";
-import { AuthForm } from "../auth-form";
+import { AuthForm } from "../features/auth/components/auth-form.js";
+import { ThemePicker, ThemeProvider } from "~/components/theme-provider";
 import * as m from "../paraglide/messages.js";
 import { getLocale, locales, setLocale } from "../paraglide/runtime.js";
 import type { Locale } from "../paraglide/runtime.js";
@@ -84,6 +87,8 @@ export const Route = createRootRouteWithContext<{
       },
     ],
     links: [
+      { rel: "stylesheet", href: "/fonts/jetendard/jetendardvariable-dynamic-subset.css" },
+      { rel: "stylesheet", href: "/fonts/pretendard/pretendard-variable-dynamic-subset.css" },
       { rel: "stylesheet", href: appCss },
       {
         rel: "apple-touch-icon",
@@ -122,7 +127,8 @@ function RootComponent() {
         </div>
       </AuthLoading>
       <Unauthenticated>
-        <div className="absolute end-4 top-4">
+        <div className="absolute end-4 top-4 flex gap-2">
+          <ThemePicker />
           <LanguagePicker />
         </div>
         <AuthForm />
@@ -139,6 +145,7 @@ function WorkspaceLayout() {
   const pathname = useLocation({ select: (location) => location.pathname });
   const [open, setOpen] = useState(false);
   const history = usePaginatedQuery(api.chat.listThreads, {}, { initialNumItems: 20 });
+  const access = useQuery(api.knowledgeAccess.access, {});
   const close = () => setOpen(false);
   const navigation = (
     <>
@@ -175,6 +182,19 @@ function WorkspaceLayout() {
         >
           <BookOpen data-icon="inline-start" /> {m.knowledge()}
         </Link>
+        {access?.role === "admin" && (
+          <Link
+            to="/admin"
+            onClick={close}
+            aria-current={pathname === "/admin" ? "page" : undefined}
+            className={buttonVariants({
+              variant: pathname === "/admin" ? "secondary" : "ghost",
+              className: "justify-start",
+            })}
+          >
+            <Settings data-icon="inline-start" /> {m.silver_walnut_sparrow()}
+          </Link>
+        )}
       </nav>
       <Separator />
       <ScrollArea className="min-h-0 flex-1">
@@ -249,6 +269,9 @@ function WorkspaceLayout() {
         <Link to="/" className={buttonVariants({ variant: "ghost" })}>
           <MessagesSquare data-icon="inline-start" /> Mindoc
         </Link>
+        <div className="ms-auto">
+          <ThemePicker />
+        </div>
       </header>
       <Separator />
       <div className="flex min-h-0 flex-1">
@@ -268,6 +291,7 @@ function WorkspaceLayout() {
 
 function UserMenu({ onAccountClick }: { onAccountClick: () => void }) {
   const { signOut } = useAuthActions();
+  const username = useQuery(api.users.currentUsername);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -276,16 +300,18 @@ function UserMenu({ onAccountClick }: { onAccountClick: () => void }) {
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="ghost" className="w-full justify-start" />}>
           {pending ? <Spinner aria-hidden="true" /> : <CircleUserRound />}
-          {pending ? m.signing_out() : m.coral_sleepy_vole()}
+          <span className="min-w-0 truncate">{pending ? m.signing_out() : (username ?? m.account())}</span>
           <ChevronsUpDown className="ms-auto" />
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top">
           <DropdownMenuGroup>
-            <DropdownMenuItem render={<Link to="/anotherPage" onClick={onAccountClick} />}>
+            <DropdownMenuItem render={<Link to="/account" onClick={onAccountClick} />}>
               <CircleUserRound /> {m.account()}
             </DropdownMenuItem>
             <DropdownMenuSub>
-              <DropdownMenuSubTrigger>{m.language()}</DropdownMenuSubTrigger>
+              <DropdownMenuSubTrigger>
+                <Languages aria-hidden="true" /> {m.language()}
+              </DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
                 <DropdownMenuRadioGroup value={getLocale()}>
                   {localeItems.map(({ value, label }) => (
@@ -361,12 +387,12 @@ function LanguagePicker() {
 
 function RootDocument({ children }: { children: ReactNode }) {
   return (
-    <html lang={getLocale()}>
+    <html lang={getLocale()} suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
-        {children}
+        <ThemeProvider>{children}</ThemeProvider>
         <Scripts />
       </body>
     </html>

@@ -80,7 +80,10 @@ async function setup(testModules = modules) {
   const { identity: employee, userId: employeeId } = await createAccount("other-account");
   await admin.mutation(access.setStaffRole, { userId: employeeId, role: "employee" });
   const groupId = await admin.mutation(access.createGroup, { name: "Operations" });
-  const collectionId = await admin.mutation(access.createCollection, { name: "Runbooks", groupId });
+  const collectionId = await admin.mutation(access.createCollection, {
+    name: "Runbooks",
+    policy: { allStaff: false, groupIds: [groupId] },
+  });
   const otherCollectionId = await admin.mutation(access.createCollection, { name: "All staff" });
   const setMembership = (member: boolean) =>
     admin.mutation(access.setGroupMember, { groupId, userId: employeeId, member });

@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { ChatWorkspace } from "../chat-workspace";
+import { ChatWorkspace } from "../features/chat/components/chat-workspace";
 
 export const Route = createFileRoute("/")({
   validateSearch: (search: Record<string, unknown>): { thread?: string } => ({

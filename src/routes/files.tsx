@@ -35,8 +35,8 @@ import {
   UploadFileButton,
   fileErrorMessage,
   formatFileSize,
-} from "../user-files";
-import type { FileChoice } from "../user-files";
+} from "../features/files/components/user-files.js";
+import type { FileChoice } from "../features/files/components/user-files.js";
 
 export const Route = createFileRoute("/files")({
   validateSearch: (search: Record<string, unknown>): { thread?: string } => ({
