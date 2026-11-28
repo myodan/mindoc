@@ -36,15 +36,28 @@ import {
 import { Empty, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 
 import { api } from "../../../../convex/_generated/api.js";
 import type { Id } from "../../../../convex/_generated/dataModel.js";
 import * as m from "../../../paraglide/messages.js";
 import { fileErrorMessage } from "../../files/components/user-files.js";
-import { AccountPicker, DepartmentOptions, accountLabel, accountName } from "./knowledge-access-pickers.js";
+import {
+  AccountPicker,
+  DepartmentOptions,
+  accountLabel,
+  accountName,
+} from "./knowledge-access-pickers.js";
 import type { Account, Group } from "./knowledge-access-pickers.js";
-import { ManagementTable, managementTableFeatures } from "./knowledge-management-table.js";
+import { ManagementTable } from "./knowledge-management-table.js";
+import type { managementTableFeatures } from "./knowledge-management-table.js";
 
 const pageSize = 20;
 type Policy = { allStaff: boolean; groupIds: Array<Group["_id"]> };
@@ -205,14 +218,19 @@ export function CollectionSettings({
             <div className="flex flex-col gap-4">
               <Field>
                 <FieldLabel htmlFor={collectionLabel}>{m.bright_bamboo_parrot()}</FieldLabel>
-                <Select value={collection?._id ?? null} onValueChange={(id) => setSelection(id ?? undefined)}>
+                <Select
+                  value={collection?._id ?? null}
+                  onValueChange={(collectionId) => setSelection(collectionId ?? undefined)}
+                >
                   <SelectTrigger id={collectionLabel} className="w-full">
                     <SelectValue>{collection?.name}</SelectValue>
                   </SelectTrigger>
                   <SelectContent alignItemWithTrigger={false}>
                     <SelectGroup>
-                      {collections.map(({ _id, name }) => (
-                        <SelectItem key={_id} value={_id}>{name}</SelectItem>
+                      {collections.map(({ _id, name: collectionName }) => (
+                        <SelectItem key={_id} value={_id}>
+                          {collectionName}
+                        </SelectItem>
                       ))}
                     </SelectGroup>
                   </SelectContent>
@@ -220,7 +238,11 @@ export function CollectionSettings({
               </Field>
               {collection && (
                 <>
-                  <CollectionPolicy key={`policy:${collection._id}`} collection={collection} groups={groups} />
+                  <CollectionPolicy
+                    key={`policy:${collection._id}`}
+                    collection={collection}
+                    groups={groups}
+                  />
                   <DirectCollectionUsers key={collection._id} collection={collection} />
                 </>
               )}
@@ -255,7 +277,12 @@ function CollectionPolicy({
       }}
     >
       <FieldGroup>
-        <PolicyFields groups={groups} policy={policy} onChange={setDraft} disabled={operation.pending} />
+        <PolicyFields
+          groups={groups}
+          policy={policy}
+          onChange={setDraft}
+          disabled={operation.pending}
+        />
         <ErrorAlert error={operation.error} />
         <Button
           type="submit"
@@ -311,14 +338,23 @@ function DirectCollectionUsers({ collection }: { collection: Collection }) {
             </li>
           ))}
         </ul>
-      ) : <p>{m.pale_cedar_moth()}</p>}
+      ) : (
+        <p>{m.pale_cedar_moth()}</p>
+      )}
       <More status={direct.status} loadMore={direct.loadMore} label={m.gentle_jade_alpaca()} />
-      <form onSubmit={(event) => {
-        event.preventDefault();
-        if (selected && !operation.pending) change(selected._id, true);
-      }}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (selected && !operation.pending) change(selected._id, true);
+        }}
+      >
         <FieldGroup>
-          <AccountPicker target={args} value={selected} onChange={setSelection} disabled={operation.pending} />
+          <AccountPicker
+            target={args}
+            value={selected}
+            onChange={setSelection}
+            disabled={operation.pending}
+          />
           <ErrorAlert error={operation.error} />
           <Button type="submit" className="self-start" disabled={!selected || operation.pending}>
             {m.golden_birch_lark()}
@@ -349,7 +385,7 @@ export function GroupSettings({ groups }: { groups?: Array<Group> }) {
           id: "actions",
           header: () => m.soft_crimson_lark(),
           cell: ({ row }) => {
-            const { _id, name } = row.original;
+            const { _id, name: groupName } = row.original;
             const selected = _id === selectedGroupId;
             return (
               <Button
@@ -358,7 +394,7 @@ export function GroupSettings({ groups }: { groups?: Array<Group> }) {
                 size="sm"
                 aria-pressed={selected}
                 aria-controls={membersId}
-                aria-label={m.tall_olive_moth({ name })}
+                aria-label={m.tall_olive_moth({ name: groupName })}
                 onClick={() => setSelection(_id)}
               >
                 {m.sunny_basil_otter()}
@@ -434,7 +470,9 @@ export function GroupSettings({ groups }: { groups?: Array<Group> }) {
       {group && (
         <Card id={membersId} className="min-w-0">
           <CardHeader>
-            <CardTitle className="break-words">{m.pure_mimosa_kiwi({ group: group.name })}</CardTitle>
+            <CardTitle className="wrap-break-word">
+              {m.pure_mimosa_kiwi({ group: group.name })}
+            </CardTitle>
             <CardDescription>{m.cool_coral_puma()}</CardDescription>
           </CardHeader>
           <CardContent>
@@ -522,14 +560,19 @@ function GroupMembership({ group }: { group: Group }) {
         }}
       >
         <FieldGroup>
-          <AccountPicker target={{ groupId: group._id }} value={selected} onChange={setSelection} disabled={pending} />
+          <AccountPicker
+            target={{ groupId: group._id }}
+            value={selected}
+            onChange={setSelection}
+            disabled={pending}
+          />
           <Button type="submit" className="self-start" disabled={pending || !selected}>
             {m.fine_orchid_trout()}
           </Button>
         </FieldGroup>
       </form>
       {changed && (
-        <p role="status" className="text-muted-foreground text-sm">
+        <p role="status" className="text-sm text-muted-foreground">
           {changed}
         </p>
       )}
@@ -648,7 +691,12 @@ function StaffProfileDialog({
   const id = useId();
 
   return (
-    <Dialog open onOpenChange={(open) => { if (!open && !operation.pending) onClose(); }}>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !operation.pending) onClose();
+      }}
+    >
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-auto">
         <DialogHeader>
           <DialogTitle>{m.coral_iris_panda()}</DialogTitle>
@@ -659,32 +707,53 @@ function StaffProfileDialog({
         ) : !profile ? (
           <p>{m.bold_alder_lion()}</p>
         ) : (
-          <form onSubmit={(event) => {
-            event.preventDefault();
-            if (operation.pending) return;
-            void operation.run(async () => {
-              await save({
-                userId: account._id,
-                name: draftName === undefined ? undefined : draftName.trim() || null,
-                groupIds: draftGroups,
-              });
-              onClose();
-            }, m.soft_raven_apricot());
-          }}>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (operation.pending) return;
+              void operation.run(async () => {
+                await save({
+                  userId: account._id,
+                  name: draftName === undefined ? undefined : draftName.trim() || null,
+                  groupIds: draftGroups,
+                });
+                onClose();
+              }, m.soft_raven_apricot());
+            }}
+          >
             <FieldGroup>
               <Field data-disabled={operation.pending}>
                 <FieldLabel htmlFor={id}>{m.silver_maple_boar()}</FieldLabel>
-                <Input id={id} value={name} maxLength={120} disabled={operation.pending}
-                  onChange={(event) => setDraftName(event.currentTarget.value)} />
+                <Input
+                  id={id}
+                  value={name}
+                  maxLength={120}
+                  disabled={operation.pending}
+                  onChange={(event) => setDraftName(event.currentTarget.value)}
+                />
               </Field>
-              <DepartmentOptions groups={groups} selected={groupIds}
-                disabled={operation.pending} onChange={setDraftGroups} />
+              <DepartmentOptions
+                groups={groups}
+                selected={groupIds}
+                disabled={operation.pending}
+                onChange={setDraftGroups}
+              />
               <ErrorAlert error={operation.error} />
               <DialogFooter>
-                <Button type="button" variant="outline" disabled={operation.pending} onClick={onClose}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={operation.pending}
+                  onClick={onClose}
+                >
                   {m.lean_cacao_squid()}
                 </Button>
-                <Button type="submit" disabled={operation.pending || (draftName === undefined && draftGroups === undefined)}>
+                <Button
+                  type="submit"
+                  disabled={
+                    operation.pending || (draftName === undefined && draftGroups === undefined)
+                  }
+                >
                   {operation.pending ? m.plush_fern_swan() : m.hazy_lime_badger()}
                 </Button>
               </DialogFooter>
@@ -696,7 +765,13 @@ function StaffProfileDialog({
   );
 }
 
-export function StaffSettings({ userId, groups }: { userId: Account["_id"]; groups?: Array<Group> }) {
+export function StaffSettings({
+  userId,
+  groups,
+}: {
+  userId: Account["_id"];
+  groups?: Array<Group>;
+}) {
   const staff = usePaginatedQuery(api.knowledgeAccess.staff, {}, { initialNumItems: pageSize });
   const setRole = useMutation(api.knowledgeAccess.setStaffRole);
   const operation = useOperation();
@@ -727,9 +802,7 @@ export function StaffSettings({ userId, groups }: { userId: Account["_id"]; grou
                   <span className="font-medium">
                     {account._id === userId ? m.dull_ginger_sparrow({ account: name }) : name}
                   </span>
-                  {account.username && (
-                    <code className="text-muted-foreground">{account._id}</code>
-                  )}
+                  {account.username && <code className="text-muted-foreground">{account._id}</code>}
                 </div>
               );
             },
@@ -748,7 +821,12 @@ export function StaffSettings({ userId, groups }: { userId: Account["_id"]; grou
           id: "actions",
           header: () => m.soft_crimson_lark(),
           cell: ({ row }) => (
-            <StaffActions account={row.original} pending={pending} choose={choose} editProfile={setEditing} />
+            <StaffActions
+              account={row.original}
+              pending={pending}
+              choose={choose}
+              editProfile={setEditing}
+            />
           ),
         }),
       ]),
@@ -776,7 +854,13 @@ export function StaffSettings({ userId, groups }: { userId: Account["_id"]; grou
         )}
         <More status={staff.status} loadMore={staff.loadMore} label={m.gentle_jade_alpaca()} />
       </CardContent>
-      {editing && <StaffProfileDialog account={editing} groups={groups} onClose={() => setEditing(undefined)} />}
+      {editing && (
+        <StaffProfileDialog
+          account={editing}
+          groups={groups}
+          onClose={() => setEditing(undefined)}
+        />
+      )}
       <AlertDialog
         open={!!confirmation}
         onOpenChange={(open) => {

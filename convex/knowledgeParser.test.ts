@@ -113,7 +113,9 @@ describe("knowledge document parsing", () => {
   });
 
   it("rejects renamed text files instead of indexing them as HWP", async () => {
-    await expect(parseKnowledgeDocument("hwp", strToU8("Not an HWP document"))).rejects.toMatchObject({
+    await expect(
+      parseKnowledgeDocument("hwp", strToU8("Not an HWP document")),
+    ).rejects.toMatchObject({
       code: "invalid_hwp",
     });
   });

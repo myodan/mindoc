@@ -28,8 +28,6 @@ import { Spinner } from "~/components/ui/spinner";
 
 import { api } from "../../convex/_generated/api";
 import { MAX_FILE_BYTES } from "../../convex/attachmentConfig";
-import * as m from "../paraglide/messages.js";
-import { getLocale } from "../paraglide/runtime.js";
 import {
   FileDownloadButton,
   UploadFileButton,
@@ -37,6 +35,8 @@ import {
   formatFileSize,
 } from "../features/files/components/user-files.js";
 import type { FileChoice } from "../features/files/components/user-files.js";
+import * as m from "../paraglide/messages.js";
+import { getLocale } from "../paraglide/runtime.js";
 
 export const Route = createFileRoute("/files")({
   component: FilesPage,
@@ -96,7 +96,7 @@ function FilesPage() {
                   {formatFileSize(usage.usedBytes)} / {formatFileSize(usage.limitBytes)}
                 </span>
               </Progress>
-              <p className="text-muted-foreground text-xs">
+              <p className="text-xs text-muted-foreground">
                 {usage.fileCount === 1
                   ? m.olive_swallow_stone()
                   : m.willow_cloud_moss({ count: usage.fileCount.toLocaleString(locale) })}
@@ -107,7 +107,7 @@ function FilesPage() {
               <Spinner /> {m.quiet_pine_moon()}
             </span>
           ) : (
-            <p className="text-muted-foreground text-sm">{m.coral_raven_echo()}</p>
+            <p className="text-sm text-muted-foreground">{m.coral_raven_echo()}</p>
           )}
           {full && (
             <Alert>
@@ -143,12 +143,12 @@ function FilesPage() {
                 <li key={file._id} className="flex min-w-0 items-start gap-3 py-3">
                   <FileText
                     size={16}
-                    className="text-muted-foreground mt-1 shrink-0"
+                    className="mt-1 shrink-0 text-muted-foreground"
                     aria-hidden="true"
                   />
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium wrap-anywhere">{file.name}</div>
-                    <div className="text-muted-foreground text-xs">
+                    <div className="text-xs text-muted-foreground">
                       {formatFileSize(file.size)} ·{" "}
                       {new Date(file._creationTime).toLocaleDateString(locale)}
                     </div>

@@ -104,19 +104,30 @@ export async function retrieveAcrossCollections(
   for (let index = 0; index < collections.length; index += 8) {
     signal.throwIfAborted();
     const batch = collections.slice(index, index + 8);
-    const matches = await Promise.all(batch.map(async (collectionId) => ({
-      collectionId,
-      ids: await ctx.runQuery(internal.knowledgeSearch.lexical, { userId, collectionId, question }),
-    })));
-    const allowed = matches.flatMap(({ collectionId, ids }) => ids === null ? [] : [collectionId]);
+    const matches = await Promise.all(
+      batch.map(async (collectionId) => ({
+        collectionId,
+        ids: await ctx.runQuery(internal.knowledgeSearch.lexical, {
+          userId,
+          collectionId,
+          question,
+        }),
+      })),
+    );
+    const allowed = matches.flatMap(({ collectionId, ids }) =>
+      ids === null ? [] : [collectionId],
+    );
     for (const match of matches) {
       if (match.ids?.length) lexical.push(match.ids);
     }
-    if (allowed.length) semantic.push(...await ctx.vectorSearch("knowledgeChunks", "by_embedding", {
-      vector,
-      limit: MAX_VECTOR_CANDIDATES,
-      filter: (q) => q.or(...allowed.map((id) => q.eq("activeScope", id))),
-    }));
+    if (allowed.length)
+      semantic.push(
+        ...(await ctx.vectorSearch("knowledgeChunks", "by_embedding", {
+          vector,
+          limit: MAX_VECTOR_CANDIDATES,
+          filter: (q) => q.or(...allowed.map((id) => q.eq("activeScope", id))),
+        })),
+      );
   }
   const keywordIds: Array<ChunkId> = [];
   for (let rank = 0; rank < MAX_VECTOR_CANDIDATES; rank++) {
@@ -124,10 +135,14 @@ export async function retrieveAcrossCollections(
       if (ids[rank]) keywordIds.push(ids[rank]);
     }
   }
-  const ranked = fuseRanks(keywordIds, semantic
-    .filter(({ _score }) => _score >= MIN_VECTOR_SIMILARITY)
-    .sort((a, b) => b._score - a._score)
-    .slice(0, MAX_VECTOR_CANDIDATES).map(({ _id }) => _id));
+  const ranked = fuseRanks(
+    keywordIds,
+    semantic
+      .filter(({ _score }) => _score >= MIN_VECTOR_SIMILARITY)
+      .sort((a, b) => b._score - a._score)
+      .slice(0, MAX_VECTOR_CANDIDATES)
+      .map(({ _id }) => _id),
+  );
   signal.throwIfAborted();
   const candidates = await ctx.runQuery(internal.knowledgeSearch.hydrateAcrossCollections, {
     userId,

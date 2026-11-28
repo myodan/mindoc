@@ -7,7 +7,7 @@ function ResizablePanelGroup({ className, ...props }: ResizablePrimitive.GroupPr
   return (
     <ResizablePrimitive.Group
       data-slot="resizable-panel-group"
-      className={cn("flex h-full w-full aria-[orientation=vertical]:flex-col", className)}
+      className={cn("flex size-full aria-[orientation=vertical]:flex-col", className)}
       {...props}
     />
   );
@@ -33,7 +33,7 @@ function ResizableHandle({
       )}
       {...props}
     >
-      {withHandle && <div className="bg-border z-10 flex h-6 w-1 shrink-0 rounded-none" />}
+      {withHandle && <div className="z-10 flex h-6 w-1 shrink-0 rounded-none bg-border" />}
     </ResizablePrimitive.Separator>
   );
 }

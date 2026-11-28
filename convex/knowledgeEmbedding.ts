@@ -1,6 +1,6 @@
 "use node";
 
-// Node actions get a fresh process.env object from the executor for each invocation.
+import { env } from "./_generated/server";
 import { knowledgeEmbeddingDimensions } from "./schema";
 
 const MODEL = "text-embedding-3-small";
@@ -16,7 +16,7 @@ const utf8Encoder = new TextEncoder();
 const inputByteBuffer = new Uint8Array(MAX_INPUT_BYTES);
 
 export function knowledgeModelConfigured(): boolean {
-  return Boolean(process.env.OPENAI_API_KEY?.trim());
+  return Boolean(env.OPENAI_API_KEY?.trim());
 }
 
 export async function embedKnowledgeTexts(
@@ -24,7 +24,7 @@ export async function embedKnowledgeTexts(
   abortSignal?: AbortSignal,
 ): Promise<Array<Array<number>>> {
   if (texts.length === 0) return [];
-  const apiKey = process.env.OPENAI_API_KEY?.trim();
+  const apiKey = env.OPENAI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error("OpenAI is not configured for knowledge embeddings.");
   }
@@ -38,7 +38,7 @@ export async function embedKnowledgeTexts(
     throw new Error(EMBEDDING_FAILURE);
 
   try {
-    const baseUrl = (process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(
+    const baseUrl = (env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(
       /\/+$/,
       "",
     );

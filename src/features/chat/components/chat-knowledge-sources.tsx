@@ -81,10 +81,10 @@ function SourceExcerpt({ source, number }: { source: KnowledgeSource; number: nu
     <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-4">
       <div className="flex flex-col items-start gap-3 text-sm">
         <div className="flex min-w-0 flex-col gap-1">
-          <h3 className="font-medium [overflow-wrap:anywhere]">
+          <h3 className="font-medium wrap-anywhere">
             [{number}] {source.title}
           </h3>
-          <div className="text-muted-foreground flex flex-wrap gap-x-2 gap-y-1 text-xs">
+          <div className="flex flex-wrap gap-x-2 gap-y-1 text-xs text-muted-foreground">
             <span>{m.rusty_anchor_melon({ number: source.number })}</span>
             {source.effectiveDate && (
               <time dateTime={source.effectiveDate}>
@@ -94,9 +94,7 @@ function SourceExcerpt({ source, number }: { source: KnowledgeSource; number: nu
             {source.page !== undefined && (
               <span>{m.velvet_urchin_cabin({ page: source.page })}</span>
             )}
-            {source.section && (
-              <span className="min-w-0 [overflow-wrap:anywhere]">{source.section}</span>
-            )}
+            {source.section && <span className="min-w-0 wrap-anywhere">{source.section}</span>}
           </div>
         </div>
         <Link
@@ -106,7 +104,7 @@ function SourceExcerpt({ source, number }: { source: KnowledgeSource; number: nu
         >
           {m.wild_birch_coral()} <ArrowRight data-icon="inline-end" />
         </Link>
-        <blockquote className="border-s-2 ps-3 text-sm leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap">
+        <blockquote className="border-s-2 ps-3 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap">
           {source.text}
         </blockquote>
       </div>
@@ -171,7 +169,7 @@ export function ChatKnowledgeSourceInspector({
     <aside
       id={panelId}
       aria-labelledby={`${panelId}-heading`}
-      className="bg-card hidden min-h-0 w-64 shrink-0 flex-col border-s md:flex xl:w-80"
+      className="hidden min-h-0 w-64 shrink-0 flex-col border-s bg-card md:flex xl:w-80"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.stopPropagation();

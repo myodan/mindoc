@@ -47,10 +47,12 @@ function findMembership(ctx: Reader, userId: Id<"users">, groupId: Id<"knowledge
 }
 
 function policyOf(collection: Collection): Policy {
-  return collection.accessPolicy ?? {
-    allStaff: collection.groupId === undefined,
-    groupIds: collection.groupId === undefined ? [] : [collection.groupId],
-  };
+  return (
+    collection.accessPolicy ?? {
+      allStaff: collection.groupId === undefined,
+      groupIds: collection.groupId === undefined ? [] : [collection.groupId],
+    }
+  );
 }
 
 function userMemberships(ctx: Reader, userId: Id<"users">) {
@@ -66,7 +68,11 @@ function collectionGrants(ctx: Reader, collectionId: Id<"knowledgeCollections">)
     .withIndex("by_collectionId_and_userId", (q) => q.eq("collectionId", collectionId));
 }
 
-function findDirectGrant(ctx: Reader, collectionId: Id<"knowledgeCollections">, userId: Id<"users">) {
+function findDirectGrant(
+  ctx: Reader,
+  collectionId: Id<"knowledgeCollections">,
+  userId: Id<"users">,
+) {
   return ctx.db
     .query("knowledgeCollectionGrants")
     .withIndex("by_collectionId_and_userId", (q) =>
@@ -167,8 +173,7 @@ async function checkedPolicy(ctx: Reader, { allStaff, groupIds }: Policy): Promi
 
 async function catalog(ctx: Reader) {
   const rows = await ctx.db.query("knowledgeCollections").take(MAX_CATALOG_ROWS + 1);
-  if (rows.length > MAX_CATALOG_ROWS)
-    throw new ConvexError("Knowledge collection limit exceeded.");
+  if (rows.length > MAX_CATALOG_ROWS) throw new ConvexError("Knowledge collection limit exceeded.");
   return rows;
 }
 
@@ -194,23 +199,24 @@ export const access = query({
 });
 
 export async function readableCollections(ctx: Reader, user: Doc<"users"> | null) {
-    if (!user?.knowledgeRole) return [];
-    const rows = await catalog(ctx);
-    if (user.knowledgeRole === "admin") return rows.map(({ _id, name }) => ({ _id, name }));
-    const [memberships, directGrants] = await Promise.all([
-      userMemberships(ctx, user._id),
-      ctx.db.query("knowledgeCollectionGrants")
-        .withIndex("by_userId_and_collectionId", (q) => q.eq("userId", user._id))
-        .take(MAX_CATALOG_ROWS + 1),
-    ]);
-    const departments = new Set(memberships.map(({ groupId }) => groupId));
-    const direct = new Set(directGrants.map(({ collectionId }) => collectionId));
-    return rows.flatMap((row) => {
-      const { allStaff, groupIds } = policyOf(row);
-      return allStaff || direct.has(row._id) || groupIds.some((id) => departments.has(id))
-        ? [{ _id: row._id, name: row.name }]
-        : [];
-    });
+  if (!user?.knowledgeRole) return [];
+  const rows = await catalog(ctx);
+  if (user.knowledgeRole === "admin") return rows.map(({ _id, name }) => ({ _id, name }));
+  const [memberships, directGrants] = await Promise.all([
+    userMemberships(ctx, user._id),
+    ctx.db
+      .query("knowledgeCollectionGrants")
+      .withIndex("by_userId_and_collectionId", (q) => q.eq("userId", user._id))
+      .take(MAX_CATALOG_ROWS + 1),
+  ]);
+  const departments = new Set(memberships.map(({ groupId }) => groupId));
+  const direct = new Set(directGrants.map(({ collectionId }) => collectionId));
+  return rows.flatMap((row) => {
+    const { allStaff, groupIds } = policyOf(row);
+    return allStaff || direct.has(row._id) || groupIds.some((id) => departments.has(id))
+      ? [{ _id: row._id, name: row.name }]
+      : [];
+  });
 }
 
 export const collections = query({
@@ -224,7 +230,11 @@ export const collectionPolicies = query({
   returns: v.array(collectionRow.extend({ policy: knowledgeCollectionPolicy })),
   handler: async (ctx) => {
     await requireAdmin(ctx);
-    return (await catalog(ctx)).map((row) => ({ _id: row._id, name: row.name, policy: policyOf(row) }));
+    return (await catalog(ctx)).map((row) => ({
+      _id: row._id,
+      name: row.name,
+      policy: policyOf(row),
+    }));
   },
 });
 
@@ -238,7 +248,10 @@ export const createCollection = mutation({
     const rows = await ctx.db.query("knowledgeCollections").take(MAX_CATALOG_ROWS);
     if (rows.length >= MAX_CATALOG_ROWS)
       throw new ConvexError("At most 100 knowledge collections are allowed.");
-    const collectionId = await ctx.db.insert("knowledgeCollections", { name: cleanName, accessPolicy });
+    const collectionId = await ctx.db.insert("knowledgeCollections", {
+      name: cleanName,
+      accessPolicy,
+    });
     await writeKnowledgeAudit(ctx, {
       kind: "collection_created",
       actorId: actor._id,
@@ -264,8 +277,12 @@ export const setCollectionPolicy = mutation({
       current.allStaff === next.allStaff &&
       current.groupIds.length === next.groupIds.length &&
       current.groupIds.every((id, index) => id === next.groupIds[index])
-    ) return null;
-    await ctx.db.patch("knowledgeCollections", collectionId, { accessPolicy: next, groupId: undefined });
+    )
+      return null;
+    await ctx.db.patch("knowledgeCollections", collectionId, {
+      accessPolicy: next,
+      groupId: undefined,
+    });
     await writeKnowledgeAudit(ctx, {
       kind: "collection_policy_changed",
       actorId: actor._id,
@@ -281,9 +298,11 @@ export const directCollectionUsers = query({
   handler: async (ctx, { collectionId, paginationOpts }) => {
     await requireAdmin(ctx);
     const result = await collectionGrants(ctx, collectionId).paginate(boundedPage(paginationOpts));
-    const page = await Promise.all(result.page.map(async ({ userId }) =>
-      accountRow(ctx, userId, (await ctx.db.get("users", userId))?.name),
-    ));
+    const page = await Promise.all(
+      result.page.map(async ({ userId }) =>
+        accountRow(ctx, userId, (await ctx.db.get("users", userId))?.name),
+      ),
+    );
     return { ...result, page };
   },
 });
@@ -370,30 +389,55 @@ export const searchStaff = query({
     const term = text.trim();
     const roles = "groupId" in target ? (["employee", "admin"] as const) : (["employee"] as const);
     const [matched, usernameId] = await Promise.all([
-      Promise.all(roles.map((role) => term
-        ? ctx.db.query("users").withSearchIndex("search_name", (q) =>
-            q.search("name", term).eq("knowledgeRole", role),
-          ).take(PICKER_LIMIT)
-        : ctx.db.query("users").withIndex("by_knowledgeRole", (q) =>
-            q.eq("knowledgeRole", role),
-          ).take(PICKER_LIMIT))),
-      term ? ctx.runQuery(components.authUsername.public.getUserIdByUsername, { username: term }) : null,
+      Promise.all(
+        roles.map((role) =>
+          term
+            ? ctx.db
+                .query("users")
+                .withSearchIndex("search_name", (q) =>
+                  q.search("name", term).eq("knowledgeRole", role),
+                )
+                .take(PICKER_LIMIT)
+            : ctx.db
+                .query("users")
+                .withIndex("by_knowledgeRole", (q) => q.eq("knowledgeRole", role))
+                .take(PICKER_LIMIT),
+        ),
+      ),
+      term
+        ? ctx.runQuery(components.authUsername.public.getUserIdByUsername, { username: term })
+        : null,
     ]);
-    const exact = new Set([ctx.db.normalizeId("users", term), usernameId && ctx.db.normalizeId("users", usernameId)]);
-    const exactUsers = await Promise.all([...exact].map((id) => id ? ctx.db.get("users", id) : null));
+    const exact = new Set([
+      ctx.db.normalizeId("users", term),
+      usernameId && ctx.db.normalizeId("users", usernameId),
+    ]);
+    const exactUsers = await Promise.all(
+      [...exact].map((id) => (id ? ctx.db.get("users", id) : null)),
+    );
     const candidates = new Map<Id<"users">, Doc<"users">>();
     for (const user of [...exactUsers, ...matched.flat()]) {
-      if (user?.knowledgeRole === "employee" || (user?.knowledgeRole === "admin" && "groupId" in target))
+      if (
+        user?.knowledgeRole === "employee" ||
+        (user?.knowledgeRole === "admin" && "groupId" in target)
+      )
         candidates.set(user._id, user);
     }
-    const available = await Promise.all([...candidates.values()].map(async (user) => {
-      const assigned = "groupId" in target
-        ? await findMembership(ctx, user._id, target.groupId)
-        : await findDirectGrant(ctx, target.collectionId, user._id);
-      return assigned ? null : user;
-    }));
-    return await Promise.all(available.filter((user) => user !== null).slice(0, PICKER_LIMIT)
-      .map((user) => accountRow(ctx, user._id, user.name)));
+    const available = await Promise.all(
+      [...candidates.values()].map(async (user) => {
+        const assigned =
+          "groupId" in target
+            ? await findMembership(ctx, user._id, target.groupId)
+            : await findDirectGrant(ctx, target.collectionId, user._id);
+        return assigned ? null : user;
+      }),
+    );
+    return await Promise.all(
+      available
+        .filter((user) => user !== null)
+        .slice(0, PICKER_LIMIT)
+        .map((user) => accountRow(ctx, user._id, user.name)),
+    );
   },
 });
 
@@ -415,7 +459,10 @@ export const staff = query({
 
 export const staffProfile = query({
   args: { userId: v.id("users") },
-  returns: v.union(v.null(), v.object({ name: nullableText, groupIds: v.array(v.id("knowledgeGroups")) })),
+  returns: v.union(
+    v.null(),
+    v.object({ name: nullableText, groupIds: v.array(v.id("knowledgeGroups")) }),
+  ),
   handler: async (ctx, { userId }) => {
     await requireAdmin(ctx);
     const user = await ctx.db.get("users", userId);
@@ -511,7 +558,9 @@ export const groupMembers = query({
       .withIndex("by_groupId_and_userId", (q) => q.eq("groupId", groupId))
       .paginate(boundedPage(paginationOpts));
     const page = await Promise.all(
-      result.page.map(async ({ userId }) => accountRow(ctx, userId, (await ctx.db.get("users", userId))?.name)),
+      result.page.map(async ({ userId }) =>
+        accountRow(ctx, userId, (await ctx.db.get("users", userId))?.name),
+      ),
     );
     return { ...result, page };
   },

@@ -598,14 +598,19 @@ async function parseHwp(bytes: Uint8Array, chunks: Array<KnowledgeChunk>) {
     await writeFile(join(dir, "source.hwp"), bytes);
     let stdout: string;
     try {
-      ({ stdout } = await runRhwp("rhwp", ["export-markdown", "source.hwp", "-o", "out", "--json"], {
-        cwd: dir,
-        // Do not give the document converter access to deployment secrets via its environment.
-        env: { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin", HOME: dir },
-        timeout: HWP_DEADLINE_MS,
-        maxBuffer: 128 * 1024,
-        killSignal: "SIGKILL",
-      }));
+      ({ stdout } = await runRhwp(
+        "rhwp",
+        ["export-markdown", "source.hwp", "-o", "out", "--json"],
+        {
+          cwd: dir,
+          // Do not give the document converter access to deployment secrets via its environment.
+          // eslint-disable-next-line @convex-dev/no-process-env -- The child process needs the host executable search path.
+          env: { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin", HOME: dir },
+          timeout: HWP_DEADLINE_MS,
+          maxBuffer: 128 * 1024,
+          killSignal: "SIGKILL",
+        },
+      ));
     } catch (error) {
       const failure = error as NodeJS.ErrnoException & { killed?: boolean };
       if (failure.code === "ENOENT") throw new KnowledgeParseError("hwp_converter_unavailable");
@@ -621,9 +626,12 @@ async function parseHwp(bytes: Uint8Array, chunks: Array<KnowledgeChunk>) {
       throw new KnowledgeParseError("hwp_too_complex");
     }
     if (
-      manifest.schemaVersion !== "1.0" || manifest.format !== "markdown" ||
-      !Number.isSafeInteger(count) || count < 1 ||
-      manifest.renderedCount !== count || !Array.isArray(manifest.pages) ||
+      manifest.schemaVersion !== "1.0" ||
+      manifest.format !== "markdown" ||
+      !Number.isSafeInteger(count) ||
+      count < 1 ||
+      manifest.renderedCount !== count ||
+      !Array.isArray(manifest.pages) ||
       manifest.pages.length !== count
     ) {
       throw new KnowledgeParseError("invalid_hwp");
@@ -631,7 +639,8 @@ async function parseHwp(bytes: Uint8Array, chunks: Array<KnowledgeChunk>) {
     let remaining = MAX_HWP_MARKDOWN_BYTES;
     for (let index = 0; index < count; index++) {
       const entry = manifest.pages[index];
-      const filename = count === 1 ? "source.md" : `source_${String(index + 1).padStart(3, "0")}.md`;
+      const filename =
+        count === 1 ? "source.md" : `source_${String(index + 1).padStart(3, "0")}.md`;
       if (entry.page !== index || entry.path !== `out/${filename}`) {
         throw new KnowledgeParseError("invalid_hwp");
       }

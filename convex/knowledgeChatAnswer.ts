@@ -5,7 +5,6 @@ export type KnowledgeGeneration = {
   collectionId?: Id<"knowledgeCollections">;
   mode?: "auto" | "search";
   previousQuestion?: string;
-  skipKnowledge?: boolean;
   question: string;
 };
 

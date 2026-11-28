@@ -22,7 +22,14 @@ import {
 } from "~/components/ui/empty";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 
 import { api } from "../../convex/_generated/api";
@@ -75,7 +82,7 @@ function KnowledgePage() {
           <h1 className="flex items-center gap-2 text-xl font-semibold">
             <BookOpen size={20} aria-hidden="true" /> {m.amber_heron_grove()}
           </h1>
-          <p className="text-muted-foreground text-sm">{m.maple_dolphin_candle()}</p>
+          <p className="text-sm text-muted-foreground">{m.maple_dolphin_candle()}</p>
         </div>
       </header>
       {access === undefined ? (
@@ -103,7 +110,7 @@ function KnowledgePage() {
 
 function Loading({ children }: { children: string }) {
   return (
-    <p role="status" className="text-muted-foreground flex items-center gap-2 text-sm">
+    <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
       <Spinner aria-hidden="true" /> {children}
     </p>
   );
@@ -141,7 +148,7 @@ function PendingApproval({ accountId }: { accountId: Id<"users"> }) {
         <Button type="button" variant="outline" onClick={() => void copyAccountId()}>
           <Clipboard data-icon="inline-start" /> {m.ruby_crane_island()}
         </Button>
-        <p role="status" className="text-muted-foreground text-xs">
+        <p role="status" className="text-xs text-muted-foreground">
           {copyStatus === "copied"
             ? m.mint_castle_whale()
             : copyStatus === "failed"
@@ -279,7 +286,7 @@ function CollectionDocuments({
                 search={{ document: row._id }}
                 className="group block h-full focus-visible:outline-2 focus-visible:outline-offset-2"
               >
-                <Card size="sm" className="group-hover:bg-accent/50 h-full">
+                <Card size="sm" className="h-full group-hover:bg-accent/50">
                   <CardHeader>
                     <CardTitle className="wrap-anywhere">{row.title}</CardTitle>
                     <CardDescription>
@@ -295,7 +302,7 @@ function CollectionDocuments({
                       )}
                     </CardDescription>
                     <CardAction>
-                      <ChevronRight className="text-muted-foreground size-4" aria-hidden="true" />
+                      <ChevronRight className="size-4 text-muted-foreground" aria-hidden="true" />
                     </CardAction>
                   </CardHeader>
                 </Card>

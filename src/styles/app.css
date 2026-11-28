@@ -34,7 +34,7 @@
   }
 
   .chat-markdown blockquote {
-    @apply border-border border-l-2 pl-4;
+    @apply border-l-2 border-border pl-4;
   }
 
   .chat-markdown :not(pre) > code {
@@ -50,7 +50,7 @@
   }
 
   .chat-markdown :is(td, th) {
-    @apply border-border border px-3 py-1;
+    @apply border border-border px-3 py-1;
   }
 }
 

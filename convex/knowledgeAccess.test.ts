@@ -115,7 +115,8 @@ test("knowledge approval and group policies gate existing sessions", async () =>
   await admin.mutation(knowledge.setGroupMember, { groupId, userId: employeeId, member: false });
   expect((await employee.query(knowledge.collections)).map(({ _id }) => _id)).toEqual([general]);
   await admin.mutation(knowledge.setCollectionPolicy, {
-    collectionId: restricted, policy: { allStaff: true, groupIds: [] },
+    collectionId: restricted,
+    policy: { allStaff: true, groupIds: [] },
   });
   expect((await employee.query(knowledge.collections)).map(({ _id }) => _id)).toEqual([
     general,
@@ -131,55 +132,76 @@ test("restricted access accepts any selected department or a direct grant, but s
   const first = await admin.mutation(knowledge.createGroup, { name: "Research" });
   const second = await admin.mutation(knowledge.createGroup, { name: "Operations" });
   const policy = { allStaff: false, groupIds: [first, second] };
-  const collectionId = await admin.mutation(knowledge.createCollection, { name: "Policies", policy });
+  const collectionId = await admin.mutation(knowledge.createCollection, {
+    name: "Policies",
+    policy,
+  });
   const direct = { collectionId, userId: employeeId };
   const profile = { userId: employeeId, name: "  Kim Min  ", groupIds: [second] };
   const canRead = () =>
-    employee.query(async (ctx) => !!(await readableCollection(ctx, await viewer(ctx), collectionId)));
+    employee.query(
+      async (ctx) => !!(await readableCollection(ctx, await viewer(ctx), collectionId)),
+    );
   const visible = async () => (await employee.query(knowledge.collections)).map(({ _id }) => _id);
 
-  await expect(employee.mutation(knowledge.setStaffProfile, profile)).rejects.toThrow(/administrator/i);
-  await expect(employee.query(knowledge.staffProfile, { userId: employeeId })).rejects.toThrow(/administrator/i);
+  await expect(employee.mutation(knowledge.setStaffProfile, profile)).rejects.toThrow(
+    /administrator/i,
+  );
+  await expect(employee.query(knowledge.staffProfile, { userId: employeeId })).rejects.toThrow(
+    /administrator/i,
+  );
   await expect(employee.query(knowledge.collectionPolicies)).rejects.toThrow(/administrator/i);
-  await expect(employee.query(knowledge.searchStaff, { text: "", target: { collectionId } }))
-    .rejects.toThrow(/administrator/i);
-  expect(await admin.query(knowledge.searchGroups, { text: "oper" }))
-    .toEqual([{ _id: second, name: "Operations" }]);
-  await expect(admin.mutation(knowledge.setDirectCollectionUser, { ...direct, granted: true }))
-    .rejects.toThrow(/approved staff/i);
+  await expect(
+    employee.query(knowledge.searchStaff, { text: "", target: { collectionId } }),
+  ).rejects.toThrow(/administrator/i);
+  expect(await admin.query(knowledge.searchGroups, { text: "oper" })).toEqual([
+    { _id: second, name: "Operations" },
+  ]);
+  await expect(
+    admin.mutation(knowledge.setDirectCollectionUser, { ...direct, granted: true }),
+  ).rejects.toThrow(/approved staff/i);
   await admin.mutation(knowledge.setStaffProfile, profile);
-  expect(await admin.query(knowledge.staffProfile, { userId: employeeId }))
-    .toEqual({ name: "Kim Min", groupIds: [second] });
+  expect(await admin.query(knowledge.staffProfile, { userId: employeeId })).toEqual({
+    name: "Kim Min",
+    groupIds: [second],
+  });
   expect(await canRead()).toBe(false);
 
   await admin.mutation(knowledge.setStaffRole, { userId: employeeId, role: "employee" });
   for (const text of ["Kim", "OTHER-ACCOUNT", employeeId]) {
-    expect(await admin.query(knowledge.searchStaff, { text, target: { collectionId } }))
-      .toEqual([{ _id: employeeId, username: "other-account", name: "Kim Min" }]);
+    expect(await admin.query(knowledge.searchStaff, { text, target: { collectionId } })).toEqual([
+      { _id: employeeId, username: "other-account", name: "Kim Min" },
+    ]);
   }
   expect(await canRead()).toBe(true);
   expect(await visible()).toEqual([collectionId]);
   await admin.mutation(knowledge.setStaffProfile, { userId: employeeId, groupIds: [first] });
   expect(await canRead()).toBe(true);
-  expect((await admin.query(knowledge.groupMembers, { groupId: second, paginationOpts })).page)
-    .toEqual([]);
-  expect((await admin.query(knowledge.groupMembers, { groupId: first, paginationOpts })).page)
-    .toEqual([{ _id: employeeId, username: "other-account", name: "Kim Min" }]);
+  expect(
+    (await admin.query(knowledge.groupMembers, { groupId: second, paginationOpts })).page,
+  ).toEqual([]);
+  expect(
+    (await admin.query(knowledge.groupMembers, { groupId: first, paginationOpts })).page,
+  ).toEqual([{ _id: employeeId, username: "other-account", name: "Kim Min" }]);
   await admin.mutation(knowledge.setStaffProfile, { ...profile, name: null, groupIds: [] });
   expect(await canRead()).toBe(false);
   expect(await visible()).toEqual([]);
 
-  await expect(employee.mutation(knowledge.setDirectCollectionUser, { ...direct, granted: true }))
-    .rejects.toThrow(/administrator/i);
-  await expect(employee.query(knowledge.directCollectionUsers, { collectionId, paginationOpts }))
-    .rejects.toThrow(/administrator/i);
+  await expect(
+    employee.mutation(knowledge.setDirectCollectionUser, { ...direct, granted: true }),
+  ).rejects.toThrow(/administrator/i);
+  await expect(
+    employee.query(knowledge.directCollectionUsers, { collectionId, paginationOpts }),
+  ).rejects.toThrow(/administrator/i);
   await admin.mutation(knowledge.setDirectCollectionUser, { ...direct, granted: true });
-  expect(await admin.query(knowledge.searchStaff, { text: "other-account", target: { collectionId } }))
-    .toEqual([]);
+  expect(
+    await admin.query(knowledge.searchStaff, { text: "other-account", target: { collectionId } }),
+  ).toEqual([]);
   expect(await canRead()).toBe(true);
   expect(await visible()).toEqual([collectionId]);
   await admin.mutation(knowledge.setCollectionPolicy, {
-    collectionId, policy: { allStaff: false, groupIds: [] },
+    collectionId,
+    policy: { allStaff: false, groupIds: [] },
   });
   expect(await canRead()).toBe(true);
   await admin.mutation(knowledge.setStaffRole, { userId: employeeId, role: null });

@@ -17,7 +17,14 @@ import { Button } from "~/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "~/components/ui/table";
 
 import * as m from "../../../paraglide/messages.js";
 
@@ -33,7 +40,7 @@ export const managementTableFeatures = tableFeatures({
 
 const defaultColumn = { sortFn: "text" } as const;
 
-export function ManagementTable<Row extends { _id: string }>({
+export function ManagementTable<TRow extends { _id: string }>({
   rows,
   columns,
   label,
@@ -41,8 +48,8 @@ export function ManagementTable<Row extends { _id: string }>({
   searchLabel,
   searchHelp,
 }: {
-  rows: Array<Row>;
-  columns: TableOptions<typeof managementTableFeatures, Row>["columns"];
+  rows: Array<TRow>;
+  columns: TableOptions<typeof managementTableFeatures, TRow>["columns"];
   label: string;
   empty: string;
   searchLabel?: string;
@@ -125,7 +132,7 @@ export function ManagementTable<Row extends { _id: string }>({
             {results.map((row) => (
               <TableRow key={row.id}>
                 {row.getAllCells().map((cell) => (
-                  <TableCell key={cell.id} className="whitespace-normal break-words">
+                  <TableCell key={cell.id} className="wrap-break-word whitespace-normal">
                     <table.FlexRender cell={cell} />
                   </TableCell>
                 ))}

@@ -95,19 +95,31 @@ export default defineSchema({
     knowledgeMode: v.optional(v.union(v.literal("auto"), v.literal("search"))),
     previousPrompt: v.optional(v.object({ messageId: v.string(), order: v.number() })),
     knowledgeStartOrder: v.optional(v.number()),
+    // Historical search control; retained for already-saved conversations.
     skipKnowledge: v.optional(v.boolean()),
     agentThreadId: v.string(),
     title: v.string(),
     updatedAt: v.number(),
-    lastPrompt: v.optional(v.object({
-      messageId: v.string(),
-      order: v.number(),
-      webSearch: v.optional(v.literal(true)),
-    })),
+    lastPrompt: v.optional(
+      v.object({
+        messageId: v.string(),
+        order: v.number(),
+        // Historical per-turn choice, no longer used to schedule replies.
+        webSearch: v.optional(v.literal(true)),
+        // Older saved turns can still contain this flag; generation no longer reads it.
+        cardReply: v.optional(v.literal(true)),
+      }),
+    ),
     jobId: v.optional(v.id("_scheduled_functions")),
     stopping: v.optional(v.boolean()),
     outcome: v.optional(chatOutcome),
   }).index("by_ownerId_and_updatedAt", ["ownerId", "updatedAt"]),
+  chatSurfaces: defineTable({
+    threadId: v.id("chatThreads"),
+    order: v.number(),
+    messagesJson: v.string(),
+    updates: v.array(v.object({ surfaceId: v.string(), message: v.string() })),
+  }).index("by_threadId_and_order", ["threadId", "order"]),
   knowledgeGroups: defineTable({
     name: v.string(),
   }),

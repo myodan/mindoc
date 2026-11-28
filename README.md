@@ -1,14 +1,14 @@
 # Mindoc
 
-Mindoc separates personal chats and attachments from a shared company knowledge library. The library supports text PDFs, DOCX, HWP 5.0, and Markdown. Use **Search company knowledge** in the composer to control whether each message can search. When enabled, Mindoc automatically decides whether to search accessible collections. Knowledge answers cite versioned passages and never fall back to guesswork. The previous user question may provide context, but previous knowledge answers are not sent back to the model. Private attachments are available in conversations that have not used knowledge search, with the toggle off.
+Mindoc separates personal chats and attachments from a shared company knowledge library. The library supports text PDFs, DOCX, HWP 5.0, and Markdown. The assistant answers directly or calls a public web or company search tool when needed; there is no separate intent-classification request. Turns with attachments do not offer search tools. Company answers use only collections the user can access, cite versioned passages, and never fall back to guesswork. A conversation that uses company knowledge stays scoped and cannot use public web search or private attachments.
 
 Use the **…** menu beside a chat in the sidebar to rename it or permanently delete the conversation. Files in **My files** are not deleted with the chat.
 
-In a new chat with **Search company knowledge** off, ask for a step-by-step guide or a card to try A2UI. The model can add a read-only card made from Mindoc's React components. Knowledge answers continue to use the existing text and citations.
+For general replies, Mindoc uses the official A2UI agent SDK to generate Basic Catalog surfaces when useful. Try requesting an interactive date form with a confirm button and a submitted-date display. Standard A2UI actions update the original surface without creating a chat message. Knowledge answers continue to use text and citations.
 
-Use **Search the web** in a general chat to search public sites with OpenAI Responses and get clickable sources. The toggle applies to one turn; no previous messages, attachments, or company documents are sent to web search. The configured provider must support the Responses `web_search` tool.
+Mindoc uses its shadcn components for Basic Catalog buttons, cards, dividers, form controls, tabs, and dialogs. Other components retain the official A2UI renderer.
 
-The composer labels each search toggle **On** or **Off** and highlights the active one.
+Public web search uses a standalone search query rewritten from the current question. The search step receives no chat history, private attachments, or company documents. The configured provider must support the Responses `web_search` tool for web answers with clickable sources.
 
 ## Enable company knowledge
 

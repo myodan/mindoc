@@ -9,13 +9,7 @@ import { z } from "zod";
 
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "~/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import {
   Field,
   FieldError,
@@ -39,7 +33,7 @@ function AccountPage() {
   const username = useQuery(api.users.currentUsername);
 
   return (
-    <main className="bg-muted grid flex-1 place-items-start justify-items-center px-4 py-8 sm:py-12">
+    <main className="grid flex-1 place-items-start justify-items-center bg-muted px-4 py-8 sm:py-12">
       <Card className="w-full max-w-sm">
         <CardHeader>
           <CardTitle role="heading" aria-level={1}>

@@ -1,3 +1,4 @@
+import type { ActionMessage } from "@a2ui/web_core/v1_0";
 import { useUIMessages } from "@convex-dev/agent/react";
 import type { UIMessage } from "@convex-dev/agent/react";
 import { Markdown } from "@tanstack/markdown/react";
@@ -12,12 +13,21 @@ import {
   CircleAlert,
   Copy,
   FileText,
-  Globe,
   Sparkles,
   Square,
   X,
 } from "lucide-react";
-import { Suspense, isValidElement, lazy, memo, useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  Suspense,
+  isValidElement,
+  lazy,
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import type { ComponentProps } from "react";
 
 import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
@@ -66,19 +76,23 @@ import { chatHighlightCss, chatHighlighter } from "~/features/chat/lib/chat-high
 
 import { api } from "../../../../convex/_generated/api.js";
 import { attachmentIdFromUrl } from "../../../../convex/attachmentConfig.js";
-import { chatCardToolName, readChatCardSurface } from "../../../../convex/chatA2ui.js";
+import { readChatA2uiReply } from "../../../../convex/chatA2ui.js";
+import type { ChatA2uiReply } from "../../../../convex/chatA2ui.js";
 import { MAX_PROMPT_LENGTH } from "../../../../convex/chatConfig.js";
 import type { ReasoningEffort } from "../../../../convex/chatConfig.js";
 import type { OpenAIModelList } from "../../../../convex/chatGeneration.js";
-import { ChatAttachmentPicker } from "./chat-attachment-picker.js";
-import { ChatFileMentions } from "./chat-file-mentions.js";
-import { ChatKnowledgeSourceButtons, ChatKnowledgeSourceInspector } from "./chat-knowledge-sources.js";
-import type { KnowledgeSourceSelection } from "./chat-knowledge-sources.js";
 import * as m from "../../../paraglide/messages.js";
 import { FileDownloadButton } from "../../files/components/user-files.js";
 import type { FileChoice } from "../../files/components/user-files.js";
+import { ChatAttachmentPicker } from "./chat-attachment-picker.js";
+import { ChatFileMentions } from "./chat-file-mentions.js";
+import {
+  ChatKnowledgeSourceButtons,
+  ChatKnowledgeSourceInspector,
+} from "./chat-knowledge-sources.js";
+import type { KnowledgeSourceSelection } from "./chat-knowledge-sources.js";
 
-const ChatCardSurface = lazy(() => import("./chat-card-surface.js"));
+const ChatA2uiSurfaces = lazy(() => import("./chat-a2ui-surfaces.js"));
 
 const effortLabels: Record<ReasoningEffort, () => string> = {
   none: m.summer_thimble_harbor,
@@ -150,21 +164,30 @@ const knowledgeMarkdownComponents = {
   img: () => null,
 } satisfies MarkdownComponents;
 
-
 const ChatMessage = memo(function ChatMessage({
   message,
   knowledgeThreadId,
   activeChunkId,
   panelId,
   onSourceOpen,
+  onSurfaceAction,
+  surfaceThreadId,
 }: {
   message: UIMessage;
   knowledgeThreadId?: string;
   activeChunkId?: KnowledgeSourceSelection["chunkId"];
   panelId: string;
   onSourceOpen: (selection: KnowledgeSourceSelection) => void;
+  onSurfaceAction?: (order: number, message: ActionMessage) => void;
+  surfaceThreadId?: string;
 }) {
   const [copyStatus, setCopyStatus] = useState<"success" | "error">();
+  const nativeSurface = useQuery(
+    api.chat.surfaceReply,
+    surfaceThreadId && !knowledgeThreadId && message.role === "assistant"
+      ? { threadId: surfaceThreadId, order: message.order }
+      : "skip",
+  );
   const { text } = message;
   const reference =
     knowledgeThreadId && message.role === "assistant" && message.status === "success" && text
@@ -187,9 +210,7 @@ const ChatMessage = memo(function ChatMessage({
         <MessageContent>
           <Bubble align="end" variant="secondary">
             {text && (
-              <BubbleContent className="[overflow-wrap:anywhere] whitespace-pre-wrap">
-                {text}
-              </BubbleContent>
+              <BubbleContent className="wrap-anywhere whitespace-pre-wrap">{text}</BubbleContent>
             )}
             {!!files.length && (
               <ul aria-label={m.soft_cedar_lagoon()} className="flex flex-wrap gap-2">
@@ -206,18 +227,26 @@ const ChatMessage = memo(function ChatMessage({
     );
   }
 
-  const card = knowledgeThreadId || message.role !== "assistant"
-    ? undefined
-    : readChatCardSurface(message.parts.flatMap((part) =>
-      part.type === `tool-${chatCardToolName}` &&
-        part.state === "output-available" && !part.preliminary
-        ? [part.output]
-        : [],
-    )[0]);
-  if (!text && !card) return null;
+  let surfaceReply: ChatA2uiReply | undefined = nativeSurface
+    ? { messagesJson: nativeSurface.messagesJson, summary: "" }
+    : undefined;
+  if (!surfaceReply && !knowledgeThreadId && message.role === "assistant") {
+    for (const part of message.parts) {
+      if (
+        !part.type.startsWith("tool-") ||
+        !("state" in part) ||
+        part.state !== "output-available" ||
+        part.preliminary
+      )
+        continue;
+      surfaceReply = readChatA2uiReply(part.type, part.output);
+      if (surfaceReply) break;
+    }
+  }
+  if (!text && !surfaceReply) return null;
   if (knowledgeThreadId && !sources) {
     return reference !== "skip" && sources === undefined ? (
-      <p role="status" className="text-muted-foreground text-xs">
+      <p role="status" className="text-xs text-muted-foreground">
         {m.sweet_puffin_reef()}
       </p>
     ) : null;
@@ -227,8 +256,8 @@ const ChatMessage = memo(function ChatMessage({
   function addWebSource(rawUrl: string, title?: string) {
     try {
       const url = new URL(rawUrl);
-      if ((url.protocol !== "https:" && url.protocol !== "http:") ||
-        url.username || url.password) return;
+      if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password)
+        return;
       webSources ??= new Map();
       if (!webSources.has(url.href)) webSources.set(url.href, title?.trim() || url.hostname);
     } catch {
@@ -255,7 +284,7 @@ const ChatMessage = memo(function ChatMessage({
         <MessageHeader>Mindoc</MessageHeader>
         {text && (
           <Bubble variant="ghost" className="w-full">
-            <BubbleContent className="chat-markdown w-full [overflow-wrap:anywhere]">
+            <BubbleContent className="chat-markdown w-full wrap-anywhere">
               <Markdown
                 components={knowledgeThreadId ? knowledgeMarkdownComponents : markdownComponents}
                 urlTransform={(_url, kind, safeUrl) =>
@@ -267,21 +296,30 @@ const ChatMessage = memo(function ChatMessage({
             </BubbleContent>
           </Bubble>
         )}
-        {card && (
+        {surfaceReply && (
           <ClientOnly>
             <Suspense fallback={null}>
-              <ChatCardSurface message={card} />
+              <ChatA2uiSurfaces
+                reply={surfaceReply}
+                updates={nativeSurface?.updates}
+                onAction={(event) => onSurfaceAction?.(message.order, event)}
+              />
             </Suspense>
           </ClientOnly>
         )}
         {webSources && (
           <section aria-label={m.slate_iris_kite()} className="flex flex-col gap-1">
-            <p className="text-muted-foreground text-xs font-medium">{m.slate_iris_kite()}</p>
+            <p className="text-xs font-medium text-muted-foreground">{m.slate_iris_kite()}</p>
             <ul className="flex flex-wrap gap-2">
               {Array.from(webSources, ([url, title]) => (
-                <li key={url} className="min-w-0 max-w-full">
-                  <a href={url} target="_blank" rel="noopener noreferrer"
-                    className="block truncate text-sm underline underline-offset-4" title={title}>
+                <li key={url} className="max-w-full min-w-0">
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block truncate text-sm underline underline-offset-4"
+                    title={title}
+                  >
                     {title}
                   </a>
                 </li>
@@ -306,15 +344,9 @@ const ChatMessage = memo(function ChatMessage({
             size="sm"
             onClick={async () => {
               try {
-                let value = text;
-                if (card) {
-                  const data = card.createSurface.components[0];
-                  const lines = data.items.map(({ label, detail }, index) =>
-                    `${data.layout === "steps" ? `${index + 1}.` : "-"} ${label}: ${detail}`,
-                  );
-                  value = [text, data.title, lines.join("\n")].filter(Boolean).join("\n\n");
-                }
-                await navigator.clipboard.writeText(value);
+                await navigator.clipboard.writeText(
+                  [text, surfaceReply?.summary].filter(Boolean).join("\n\n"),
+                );
                 setCopyStatus("success");
               } catch {
                 setCopyStatus("error");
@@ -414,7 +446,10 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
   const access = useQuery(api.knowledgeAccess.access);
   const approved = !!access?.role;
   const collections = useQuery(api.knowledgeAccess.collections, approved ? {} : "skip");
-  const knowledgeModelStatus = useQuery(api.chat.knowledgeModelStatus, approved ? {} : "skip");
+  const knowledgeModelStatus = useQuery(
+    api.chat.knowledgeModelStatus,
+    approved && scopedThread ? {} : "skip",
+  );
   const checkingScope =
     !!threadCollection && (access === undefined || (approved && collections === undefined));
   const scopeUnavailable =
@@ -436,14 +471,10 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
   const [requestError, setRequestError] = useState<string>();
   const composer = useRef<HTMLTextAreaElement>(null);
   const panelId = useId();
-  const [searchPreference, setSearchPreference] = useState<boolean>();
-  const [webSearch, setWebSearch] = useState(false);
   const [selection, setSelection] = useState<KnowledgeSourceSelection | null>(null);
   const closeSource = useCallback((closed: KnowledgeSourceSelection) => {
     setSelection((current) => (current === closed ? null : current));
   }, []);
-  const searchAvailable = approved && knowledgeModelStatus === "ready";
-  const knowledgeMode = !webSearch && searchAvailable && (searchPreference ?? true);
   const knowledgeThreadId = scopedThread && !checkingScope && !unavailable ? threadId : undefined;
   const opening =
     !!threadId &&
@@ -453,14 +484,8 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
     !checkingScope &&
     !unavailable &&
     (thread?.status === "generating" || thread?.status === "stopping");
-  const canSend =
-    !!model &&
-    !pending &&
-    !isLoading &&
-    !opening &&
-    !unavailable &&
-    (!knowledgeMode || knowledgeModelStatus === "ready");
-  const showAttachments = !webSearch && !knowledgeMode && !scopedThread && (!threadId || (!!thread && !unavailable));
+  const canSend = !!model && !pending && !isLoading && !opening && !unavailable;
+  const showAttachments = !scopedThread && (!threadId || (!!thread && !unavailable));
   const hasMessage = !!draft.trim() || (showAttachments && attached.length > 0);
   const title =
     thread && !checkingScope && !unavailable
@@ -475,7 +500,7 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
       : null;
   if (selection && !activeSelection) setSelection(null);
 
-  const knowledgeNotice = !scopedThread && searchPreference !== true
+  const knowledgeNotice = !scopedThread
     ? null
     : !approved || knowledgeModelStatus === "disabled"
       ? m.early_swan_glade()
@@ -486,14 +511,14 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
           : null;
   const replyError =
     thread?.status === "unconfigured"
-      ? knowledgeMode
+      ? scopedThread
         ? m.brisk_oyster_pine()
         : m.dark_orchid_arch()
       : thread?.status === "failed"
         ? m.calm_fox_moss()
         : null;
 
-  async function changeChat(operation: () => Promise<unknown>) {
+  const changeChat = useCallback(async (operation: () => Promise<unknown>) => {
     setPending(true);
     setRequestError(undefined);
     try {
@@ -507,7 +532,16 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
     } finally {
       setPending(false);
     }
-  }
+  }, []);
+
+  const submitSurfaceAction = useAction(api.chatGeneration.submitSurfaceAction);
+  const sendSurfaceAction = useCallback(
+    (order: number, message: ActionMessage) => {
+      if (!threadId || scopedThread) return;
+      void changeChat(() => submitSurfaceAction({ threadId, order, message }));
+    },
+    [threadId, scopedThread, changeChat, submitSurfaceAction],
+  );
 
   function attachFile(file: FileChoice) {
     setAttached((files) => (files.some(({ _id }) => _id === file._id) ? files : [...files, file]));
@@ -523,13 +557,10 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
         prompt,
         model,
         reasoningEffort: effort,
-        searchEnabled: knowledgeMode,
-        webSearch: webSearch ? true : undefined,
         attachmentIds: showAttachments ? attached.map((file) => file._id) : undefined,
       });
       setDraft("");
       setAttached([]);
-      setWebSearch(false);
       if (!threadId && router.state.location === location)
         await navigate({ search: { thread: id } });
     });
@@ -552,7 +583,7 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
         {opening ? (
           <div
             role="status"
-            className="text-muted-foreground m-auto flex items-center gap-2 text-sm"
+            className="m-auto flex items-center gap-2 text-sm text-muted-foreground"
           >
             <Spinner aria-hidden="true" /> {m.slow_bronze_wheat()}
           </div>
@@ -566,19 +597,19 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
             </EmptyContent>
           </Empty>
         ) : messages.length === 0 && !isLoading && !replyError && thread?.status !== "stopped" ? (
-          <Empty className="justify-safe-center min-h-0 overflow-y-auto">
+          <Empty className="min-h-0 justify-center-safe overflow-y-auto">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <Sparkles />
               </EmptyMedia>
               <EmptyTitle role="heading" aria-level={2}>
-                {knowledgeMode ? m.glossy_lynx_peak() : m.round_lime_thrush()}
+                {scopedThread ? m.glossy_lynx_peak() : m.round_lime_thrush()}
               </EmptyTitle>
               <EmptyDescription>
-                {knowledgeMode ? m.gray_coconut_jay() : m.quick_pineapple_elm()}
+                {scopedThread ? m.gray_coconut_jay() : m.quick_pineapple_elm()}
               </EmptyDescription>
             </EmptyHeader>
-            {!knowledgeMode && (
+            {!scopedThread && (
               <EmptyContent className="grid grid-cols-2">
                 {suggestions.map(({ id, title: suggestion, prompt }) => (
                   <Button
@@ -642,6 +673,8 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                             : undefined
                         }
                         onSourceOpen={setSelection}
+                        onSurfaceAction={sendSurfaceAction}
+                        surfaceThreadId={threadId}
                       />
                     </MessageScrollerItem>
                   ))}
@@ -649,12 +682,12 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                     <MessageScrollerItem messageId="generation-status">
                       <p
                         role="status"
-                        className="text-muted-foreground flex items-center gap-2 text-xs"
+                        className="flex items-center gap-2 text-xs text-muted-foreground"
                       >
                         <Spinner aria-hidden="true" />{" "}
                         {thread.status === "stopping"
                           ? m.steady_squid_pier()
-                          : knowledgeMode
+                          : scopedThread
                             ? m.snowy_maple_cup()
                             : m.bold_olive_sand()}
                       </p>
@@ -711,12 +744,14 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
               </Alert>
             )}
             {!opening && !unavailable && knowledgeNotice && (
-              <p role="status" className="text-muted-foreground text-xs">
+              <p role="status" className="text-xs text-muted-foreground">
                 {knowledgeNotice}
               </p>
             )}
-            {webSearch && (
-              <p role="status" className="text-muted-foreground text-xs">{m.sweet_maple_stork()}</p>
+            {!scopedThread && (
+              <p role="status" className="text-xs text-muted-foreground">
+                {m.sweet_maple_stork()}
+              </p>
             )}
             <form
               onSubmit={(event) => {
@@ -727,7 +762,7 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
               <FieldGroup>
                 <Field>
                   <FieldLabel htmlFor="chat-prompt" className="sr-only">
-                    {knowledgeMode ? m.ruddy_beaver_jet() : m.plain_lotus_sun()}
+                    {scopedThread ? m.ruddy_beaver_jet() : m.plain_lotus_sun()}
                   </FieldLabel>
                   <InputGroup>
                     {showAttachments && attached.length > 0 && (
@@ -772,7 +807,7 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                       rows={1}
                       value={draft}
                       maxLength={MAX_PROMPT_LENGTH}
-                      placeholder={knowledgeMode ? m.light_cobalt_flame() : m.fair_toucan_roof()}
+                      placeholder={scopedThread ? m.light_cobalt_flame() : m.fair_toucan_roof()}
                       disabled={pending || opening || unavailable}
                       className="max-h-32 min-h-10"
                       onDraftChange={setDraft}
@@ -796,37 +831,6 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                             onAttach={attachFile}
                           />
                         </div>
-                      )}
-                      <InputGroupButton
-                        size="sm"
-                        variant={knowledgeMode ? "default" : "outline"}
-                        aria-label={m.pearl_river_fin()}
-                        aria-pressed={knowledgeMode}
-                        disabled={!searchAvailable || !!attached.length || pending || isLoading || opening}
-                        onClick={() => {
-                          setWebSearch(false);
-                          setSearchPreference(!knowledgeMode);
-                        }}
-                      >
-                        {knowledgeMode
-                          ? m.bright_cedar_lark({ label: m.pearl_river_fin() })
-                          : m.pale_slate_wren({ label: m.pearl_river_fin() })}
-                      </InputGroupButton>
-                      {!scopedThread && (
-                        <InputGroupButton
-                          type="button"
-                          size="sm"
-                          variant={webSearch ? "default" : "outline"}
-                          aria-label={m.glass_fern_otter()}
-                          aria-pressed={webSearch}
-                          disabled={!!attached.length || pending || isLoading || opening || unavailable}
-                          onClick={() => setWebSearch(!webSearch)}
-                        >
-                          <Globe data-icon="inline-start" aria-hidden="true" />
-                          {webSearch
-                            ? m.bright_cedar_lark({ label: m.glass_fern_otter() })
-                            : m.pale_slate_wren({ label: m.glass_fern_otter() })}
-                        </InputGroupButton>
                       )}
                       <DropdownMenu>
                         <DropdownMenuTrigger
@@ -948,7 +952,7 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                 </Field>
               </FieldGroup>
             </form>
-            <p className="text-muted-foreground text-center text-xs">{m.merry_newt_breeze()}</p>
+            <p className="text-center text-xs text-muted-foreground">{m.merry_newt_breeze()}</p>
           </div>
         </footer>
       </main>

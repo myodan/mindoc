@@ -2,7 +2,14 @@ import { ScriptOnce } from "@tanstack/react-router";
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import * as m from "~/paraglide/messages.js";
 
 type Theme = "light" | "dark" | "system";
@@ -60,10 +67,19 @@ export function ThemePicker() {
   const context = useContext(ThemeContext);
   if (!context) throw new Error("ThemePicker requires ThemeProvider");
   const { theme, setTheme } = context;
-  const labels = { light: m.alder_sunrise_mole(), dark: m.cedar_moon_fox(), system: m.plum_sky_wren() };
+  const labels = {
+    light: m.alder_sunrise_mole(),
+    dark: m.cedar_moon_fox(),
+    system: m.plum_sky_wren(),
+  };
 
   return (
-    <Select<Theme> value={theme} onValueChange={(value) => { if (value !== null) setTheme(value); }}>
+    <Select<Theme>
+      value={theme}
+      onValueChange={(value) => {
+        if (value !== null) setTheme(value);
+      }}
+    >
       <SelectTrigger aria-label={m.mint_cloud_otter()}>
         <SelectValue>{labels[theme]}</SelectValue>
       </SelectTrigger>

@@ -2,7 +2,7 @@ import { defineConfig } from "oxfmt";
 
 export default defineConfig({
   sortImports: true,
-  sortTailwindcss: true,
+  sortTailwindcss: { stylesheet: "src/styles/app.css" },
   ignorePatterns: [
     ".agents/skills/**",
     ".claude/skills/**",

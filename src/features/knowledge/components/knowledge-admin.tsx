@@ -18,6 +18,14 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from "~/components/ui/combobox";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -27,24 +35,17 @@ import {
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from "~/components/ui/combobox";
 import { Spinner } from "~/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { fileErrorMessage, formatFileSize } from "~/features/files/components/user-files";
 
 import { api } from "../../../../convex/_generated/api.js";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel.js";
-import { CollectionSettings, GroupSettings, StaffSettings } from "./knowledge-admin-access.js";
-import { ManagementTable, managementTableFeatures } from "./knowledge-management-table.js";
 import * as m from "../../../paraglide/messages.js";
 import { getLocale } from "../../../paraglide/runtime.js";
-import { fileErrorMessage, formatFileSize } from "~/features/files/components/user-files";
+import { CollectionSettings, GroupSettings, StaffSettings } from "./knowledge-admin-access.js";
+import { ManagementTable } from "./knowledge-management-table.js";
+import type { managementTableFeatures } from "./knowledge-management-table.js";
 
 const pageSize = 20;
 const maxFileBytes = 5 * 1024 * 1024;
@@ -96,7 +97,7 @@ function Management({ userId }: { userId: Id<"users"> }) {
       <Tabs defaultValue="documents">
         <TabsList
           aria-label={m.calm_mulberry_deer()}
-          className="flex-wrap justify-start gap-y-1 group-data-horizontal/tabs:h-auto [&>[role=tab]]:h-7"
+          className="flex-wrap justify-start gap-y-1 group-data-horizontal/tabs:h-auto *:[[role=tab]]:h-7"
         >
           <TabsTrigger value="documents">{m.slim_kiwi_tern()}</TabsTrigger>
           <TabsTrigger value="collections">{m.salty_ginger_yak()}</TabsTrigger>
@@ -127,7 +128,9 @@ function Management({ userId }: { userId: Id<"users"> }) {
                       <ComboboxEmpty>{m.frosty_sienna_finch()}</ComboboxEmpty>
                       <ComboboxList>
                         {(item: (typeof collections)[number]) => (
-                          <ComboboxItem key={item._id} value={item}>{item.name}</ComboboxItem>
+                          <ComboboxItem key={item._id} value={item}>
+                            {item.name}
+                          </ComboboxItem>
                         )}
                       </ComboboxList>
                     </ComboboxContent>
@@ -281,7 +284,9 @@ function RegisterFiles({
   );
 }
 
-type ManagedDocument = FunctionReturnType<typeof api.knowledgeDocuments.managedDocuments>["page"][number];
+type ManagedDocument = FunctionReturnType<
+  typeof api.knowledgeDocuments.managedDocuments
+>["page"][number];
 const documentColumn = createColumnHelper<typeof managementTableFeatures, ManagedDocument>();
 
 function Documents({ collectionId }: { collectionId: Id<"knowledgeCollections"> }) {
@@ -301,17 +306,20 @@ function Documents({ collectionId }: { collectionId: Id<"knowledgeCollections"> 
   }>();
   const [withdrawError, setWithdrawError] = useState<string>();
 
-  const retryIndex = useCallback(async (documentId: Id<"knowledgeDocuments">) => {
-    setRetryError(undefined);
-    setBusy(documentId);
-    try {
-      await retry({ documentId });
-    } catch (error) {
-      setRetryError({ documentId, message: fileErrorMessage(error, m.wild_sage_bream()) });
-    } finally {
-      setBusy(undefined);
-    }
-  }, [retry]);
+  const retryIndex = useCallback(
+    async (documentId: Id<"knowledgeDocuments">) => {
+      setRetryError(undefined);
+      setBusy(documentId);
+      try {
+        await retry({ documentId });
+      } catch (error) {
+        setRetryError({ documentId, message: fileErrorMessage(error, m.wild_sage_bream()) });
+      } finally {
+        setBusy(undefined);
+      }
+    },
+    [retry],
+  );
 
   async function withdrawDocument(document: DocumentRef) {
     setWithdrawError(undefined);
@@ -327,85 +335,126 @@ function Documents({ collectionId }: { collectionId: Id<"knowledgeCollections"> 
   }
 
   const locale = getLocale();
-  const columns = useMemo(() => documentColumn.columns([
-    documentColumn.accessor("title", {
-      header: () => m.slender_ruby_otter(),
-      cell: ({ getValue }) => <span className="font-medium whitespace-normal wrap-break-word">{getValue()}</span>,
-    }),
-    documentColumn.display({
-      id: "file",
-      header: () => m.silver_barley_puffin(),
-      cell: ({ row: { original: { latestVersion } } }) => (
-        <div className="min-w-36 max-w-64 whitespace-normal wrap-break-word">
-          {latestVersion?.filename ?? m.broad_oak_shrew()}
-          {latestVersion?.effectiveDate && (
-            <p className="text-muted-foreground text-xs">
-              {m.proud_oat_ibis({
-                date: new Date(latestVersion.effectiveDate).toLocaleDateString(locale, { timeZone: "UTC" }),
-              })}
-            </p>
-          )}
-        </div>
-      ),
-    }),
-    documentColumn.display({
-      id: "status",
-      header: () => m.calm_hazel_wren(),
-      cell: ({ row: { original: { _id, latestVersion, publishedVersion } } }) => (
-        <div className="flex min-w-36 max-w-72 flex-col items-start gap-2 whitespace-normal">
-          <Badge variant={publishedVersion ? "default" : "outline"}>
-            {publishedVersion
-              ? m.spicy_bean_dingo({ version: publishedVersion.number })
-              : latestVersion ? m.fresh_pepper_orca() : m.lucid_peony_lion()}
-          </Badge>
-          {latestVersion && (
-            <Badge variant={latestVersion.status === "failed" ? "destructive" : "secondary"}>
-              {m.merry_lemon_dodo({
-                version: latestVersion.number,
-                status: versionStatus[latestVersion.status](),
-              })}
-            </Badge>
-          )}
-          {latestVersion?.error && <p className="text-destructive wrap-break-word">{latestVersion.error}</p>}
-          {retryError?.documentId === _id && (
-            <p role="alert" className="text-destructive wrap-break-word">{retryError.message}</p>
-          )}
-        </div>
-      ),
-    }),
-    documentColumn.display({
-      id: "actions",
-      header: () => m.soft_crimson_lark(),
-      cell: ({ row: { original: document } }) => {
-        const { _id, title, latestVersion, publishedVersion } = document;
-        const indexing = latestVersion?.status === "queued" || latestVersion?.status === "processing";
-        const failed = latestVersion?.status === "failed";
-        return (
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" size="sm" variant="outline" disabled={indexing || !!busy}
-              aria-label={m.shy_fern_whale({ title })} onClick={() => setReplacement(document)}>
-              {m.snug_rye_jay()}
-            </Button>
-            {failed && (
-              <Button type="button" size="sm" variant="outline" disabled={!!busy}
-                aria-label={m.airy_wheat_robin({ title })} onClick={() => void retryIndex(_id)}>
-                {busy === _id && !withdrawal ? m.shady_lotus_ape() : m.sweet_clove_koala()}
-              </Button>
-            )}
-            {(publishedVersion || indexing || failed) && (
-              <Button type="button" size="sm" variant="destructive" disabled={!!busy}
-                aria-label={m.fair_saffron_bear({ title })} onClick={() => {
-                  setWithdrawError(undefined);
-                  setWithdrawal(document);
-                }}>
-                {m.calm_maple_wren()}
-              </Button>
-            )}
-          </div>
-        );
-      },
-    }),
-  ]), [busy, locale, retryError, retryIndex, withdrawal]);
+  const columns = useMemo(
+    () =>
+      documentColumn.columns([
+        documentColumn.accessor("title", {
+          header: () => m.slender_ruby_otter(),
+          cell: ({ getValue }) => (
+            <span className="font-medium wrap-break-word whitespace-normal">{getValue()}</span>
+          ),
+        }),
+        documentColumn.display({
+          id: "file",
+          header: () => m.silver_barley_puffin(),
+          cell: ({
+            row: {
+              original: { latestVersion },
+            },
+          }) => (
+            <div className="max-w-64 min-w-36 wrap-break-word whitespace-normal">
+              {latestVersion?.filename ?? m.broad_oak_shrew()}
+              {latestVersion?.effectiveDate && (
+                <p className="text-xs text-muted-foreground">
+                  {m.proud_oat_ibis({
+                    date: new Date(latestVersion.effectiveDate).toLocaleDateString(locale, {
+                      timeZone: "UTC",
+                    }),
+                  })}
+                </p>
+              )}
+            </div>
+          ),
+        }),
+        documentColumn.display({
+          id: "status",
+          header: () => m.calm_hazel_wren(),
+          cell: ({
+            row: {
+              original: { _id, latestVersion, publishedVersion },
+            },
+          }) => (
+            <div className="flex max-w-72 min-w-36 flex-col items-start gap-2 whitespace-normal">
+              <Badge variant={publishedVersion ? "default" : "outline"}>
+                {publishedVersion
+                  ? m.spicy_bean_dingo({ version: publishedVersion.number })
+                  : latestVersion
+                    ? m.fresh_pepper_orca()
+                    : m.lucid_peony_lion()}
+              </Badge>
+              {latestVersion && (
+                <Badge variant={latestVersion.status === "failed" ? "destructive" : "secondary"}>
+                  {m.merry_lemon_dodo({
+                    version: latestVersion.number,
+                    status: versionStatus[latestVersion.status](),
+                  })}
+                </Badge>
+              )}
+              {latestVersion?.error && (
+                <p className="wrap-break-word text-destructive">{latestVersion.error}</p>
+              )}
+              {retryError?.documentId === _id && (
+                <p role="alert" className="wrap-break-word text-destructive">
+                  {retryError.message}
+                </p>
+              )}
+            </div>
+          ),
+        }),
+        documentColumn.display({
+          id: "actions",
+          header: () => m.soft_crimson_lark(),
+          cell: ({ row: { original: document } }) => {
+            const { _id, title, latestVersion, publishedVersion } = document;
+            const indexing =
+              latestVersion?.status === "queued" || latestVersion?.status === "processing";
+            const failed = latestVersion?.status === "failed";
+            return (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={indexing || !!busy}
+                  aria-label={m.shy_fern_whale({ title })}
+                  onClick={() => setReplacement(document)}
+                >
+                  {m.snug_rye_jay()}
+                </Button>
+                {failed && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={!!busy}
+                    aria-label={m.airy_wheat_robin({ title })}
+                    onClick={() => void retryIndex(_id)}
+                  >
+                    {busy === _id && !withdrawal ? m.shady_lotus_ape() : m.sweet_clove_koala()}
+                  </Button>
+                )}
+                {(publishedVersion || indexing || failed) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={!!busy}
+                    aria-label={m.fair_saffron_bear({ title })}
+                    onClick={() => {
+                      setWithdrawError(undefined);
+                      setWithdrawal(document);
+                    }}
+                  >
+                    {m.calm_maple_wren()}
+                  </Button>
+                )}
+              </div>
+            );
+          },
+        }),
+      ]),
+    [busy, locale, retryError, retryIndex, withdrawal],
+  );
 
   return (
     <>
@@ -559,11 +608,12 @@ function Operations({
         header: () => m.rose_elm_otter(),
       }),
       auditColumns.accessor(
-        ({ collectionId }) => collectionId ? (collectionNames.get(collectionId) ?? collectionId) : "—",
+        ({ collectionId }) =>
+          collectionId ? (collectionNames.get(collectionId) ?? collectionId) : "—",
         { id: "collection", header: () => m.salty_ginger_yak() },
       ),
       auditColumns.accessor(
-        ({ groupId }) => groupId ? (groupNames.get(groupId) ?? groupId) : "—",
+        ({ groupId }) => (groupId ? (groupNames.get(groupId) ?? groupId) : "—"),
         { id: "department", header: () => m.cedar_indigo_wren() },
       ),
       auditColumns.display({

@@ -152,7 +152,7 @@ export function ChatFileMentions({
                 <CommandItem key={_id} value={_id} onSelect={choose}>
                   <FileText aria-hidden="true" />
                   <span className="truncate">{name}</span>
-                  <span className="text-muted-foreground ms-auto shrink-0">
+                  <span className="ms-auto shrink-0 text-muted-foreground">
                     {formatFileSize(size)}
                   </span>
                 </CommandItem>
@@ -165,12 +165,12 @@ export function ChatFileMentions({
             </CommandGroup>
           </CommandList>
           {loading && (
-            <p role="status" className="px-2 py-2">
+            <p role="status" className="p-2">
               {m.sandy_badger_fog()}
             </p>
           )}
           {!matches.length && !loading && (
-            <p role="status" className="px-2 py-2">
+            <p role="status" className="p-2">
               {m.cobalt_woven_deer()}
             </p>
           )}

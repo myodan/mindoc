@@ -73,7 +73,7 @@ export function KnowledgeDocument({
         <ArrowLeft data-icon="inline-start" /> {m.peach_raven_fern()}
       </Link>
       {documentId && detail === undefined ? (
-        <p role="status" className="text-muted-foreground flex items-center gap-2 text-sm">
+        <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
           <Spinner aria-hidden="true" /> {m.faded_coconut_shore()}
         </p>
       ) : detail ? (
@@ -121,11 +121,11 @@ function DocumentSource({
   return (
     <article aria-labelledby="knowledge-document-title" className="flex min-w-0 flex-col gap-4">
       <header className="flex flex-col gap-2">
-        <p className="text-muted-foreground text-sm wrap-anywhere">{detail.collection.name}</p>
+        <p className="text-sm wrap-anywhere text-muted-foreground">{detail.collection.name}</p>
         <h2 id="knowledge-document-title" className="text-2xl font-semibold wrap-anywhere">
           {detail.title}
         </h2>
-        <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <Badge variant={olderVersion ? "outline" : "secondary"}>
             {olderVersion
               ? m.crisp_spider_cove({ number: version.number })
@@ -147,7 +147,7 @@ function DocumentSource({
             )}
           </span>
         </div>
-        <p className="text-muted-foreground text-xs wrap-anywhere">{version.filename}</p>
+        <p className="text-xs wrap-anywhere text-muted-foreground">{version.filename}</p>
       </header>
 
       {olderVersion && (
@@ -173,7 +173,7 @@ function DocumentSource({
         <div className="grid min-w-0 gap-4 border-t pt-4 xl:grid-cols-[minmax(12rem,1fr)_minmax(0,3fr)]">
           <nav
             aria-label={m.golden_vole_sail()}
-            className="bg-card flex min-w-0 flex-col gap-2 self-start border p-3 xl:sticky xl:top-4"
+            className="flex min-w-0 flex-col gap-2 self-start border bg-card p-3 xl:sticky xl:top-4"
           >
             <h3 className="text-sm font-semibold">{m.woolen_brook_pepper()}</h3>
             <ol className="flex max-h-56 flex-col gap-1 overflow-y-auto p-1 xl:max-h-[60dvh]">
@@ -202,7 +202,7 @@ function DocumentSource({
                         focusPassage(focused.current);
                       }
                     }}
-                    className="hover:bg-accent aria-[current=location]:bg-accent block px-2 py-1.5 text-xs wrap-anywhere aria-[current=location]:font-semibold"
+                    className="block px-2 py-1.5 text-xs wrap-anywhere hover:bg-accent aria-[current=location]:bg-accent aria-[current=location]:font-semibold"
                   >
                     {sectionHeading(section)}
                   </Link>
@@ -214,7 +214,7 @@ function DocumentSource({
             <h3 className="text-sm font-semibold">{m.auburn_kestrel_jade()}</h3>
             {sections.map((section) => (
               <section key={section.chunks[0]._id} className="flex min-w-0 flex-col gap-2">
-                <h4 className="text-muted-foreground text-sm font-semibold wrap-anywhere">
+                <h4 className="text-sm font-semibold wrap-anywhere text-muted-foreground">
                   {sectionHeading(section)}
                 </h4>
                 {section.chunks.map((chunk) => {
@@ -226,7 +226,7 @@ function DocumentSource({
                       tabIndex={active ? -1 : undefined}
                       className={
                         active
-                          ? "border-primary bg-accent text-accent-foreground scroll-mt-4 border-s-2 px-3 py-2"
+                          ? "scroll-mt-4 border-s-2 border-primary bg-accent px-3 py-2 text-accent-foreground"
                           : undefined
                       }
                     >
@@ -244,7 +244,7 @@ function DocumentSource({
           </div>
         </div>
       ) : (
-        <p className="text-muted-foreground text-sm">{m.sleek_mineral_garden()}</p>
+        <p className="text-sm text-muted-foreground">{m.sleek_mineral_garden()}</p>
       )}
     </article>
   );
@@ -363,7 +363,7 @@ function OriginalActions({
         ) : null}
       </div>
       {previewUrl && (
-        <p role="status" className="text-muted-foreground text-xs">
+        <p role="status" className="text-xs text-muted-foreground">
           {m.blue_camel_feather()}
         </p>
       )}

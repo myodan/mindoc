@@ -21,7 +21,9 @@ import * as m from "../../../paraglide/messages.js";
 
 export type Group = { _id: Id<"knowledgeGroups">; name: string };
 export type Account = { _id: Id<"users">; username: string | null; name: string | null };
-type AccountTarget = { collectionId: Id<"knowledgeCollections"> } | { groupId: Id<"knowledgeGroups"> };
+type AccountTarget =
+  | { collectionId: Id<"knowledgeCollections"> }
+  | { groupId: Id<"knowledgeGroups"> };
 const noAccounts: Array<Account> = [];
 const noDepartments: Array<Group> = [];
 const sameAccount = (item: Account, value: Account) => item._id === value._id;
@@ -38,7 +40,12 @@ export function accountLabel(account: Account) {
     : accountName(account);
 }
 
-export function DepartmentOptions({ groups, selected, onChange, disabled }: {
+export function DepartmentOptions({
+  groups,
+  selected,
+  onChange,
+  disabled,
+}: {
   groups: Array<Group>;
   selected: Array<Group["_id"]>;
   onChange: (ids: Array<Group["_id"]>) => void;
@@ -52,8 +59,8 @@ export function DepartmentOptions({ groups, selected, onChange, disabled }: {
   const deferred = useDeferredValue(term);
   const results = useQuery(api.knowledgeAccess.searchGroups, open ? { text: deferred } : "skip");
   const items = term === deferred ? results : undefined;
-  const value = selected.map((groupId) =>
-    groups.find(({ _id }) => _id === groupId) ?? { _id: groupId, name: groupId },
+  const value = selected.map(
+    (groupId) => groups.find(({ _id }) => _id === groupId) ?? { _id: groupId, name: groupId },
   );
 
   return (
@@ -75,13 +82,19 @@ export function DepartmentOptions({ groups, selected, onChange, disabled }: {
         onValueChange={(next) => onChange(next.map(({ _id }) => _id))}
       >
         <ComboboxChips ref={anchor}>
-          {value.map((group) => <ComboboxChip key={group._id}>{group.name}</ComboboxChip>)}
+          {value.map((group) => (
+            <ComboboxChip key={group._id}>{group.name}</ComboboxChip>
+          ))}
           <ComboboxChipsInput id={id} maxLength={120} placeholder={m.rose_amber_otter()} />
         </ComboboxChips>
         <ComboboxContent anchor={anchor}>
           <ComboboxEmpty>{items ? m.frosty_sienna_finch() : m.sweet_avocado_lark()}</ComboboxEmpty>
           <ComboboxList>
-            {(group: Group) => <ComboboxItem key={group._id} value={group}>{group.name}</ComboboxItem>}
+            {(group: Group) => (
+              <ComboboxItem key={group._id} value={group}>
+                {group.name}
+              </ComboboxItem>
+            )}
           </ComboboxList>
         </ComboboxContent>
       </Combobox>
@@ -89,7 +102,12 @@ export function DepartmentOptions({ groups, selected, onChange, disabled }: {
   );
 }
 
-export function AccountPicker({ target, value, onChange, disabled }: {
+export function AccountPicker({
+  target,
+  value,
+  onChange,
+  disabled,
+}: {
   target: AccountTarget;
   value: Account | null;
   onChange: (account: Account | null) => void;
@@ -100,7 +118,10 @@ export function AccountPicker({ target, value, onChange, disabled }: {
   const [input, setInput] = useState("");
   const term = input.trim();
   const deferred = useDeferredValue(term);
-  const results = useQuery(api.knowledgeAccess.searchStaff, open ? { target, text: deferred } : "skip");
+  const results = useQuery(
+    api.knowledgeAccess.searchStaff,
+    open ? { target, text: deferred } : "skip",
+  );
   const items = term === deferred ? results : undefined;
 
   return (
@@ -125,12 +146,19 @@ export function AccountPicker({ target, value, onChange, disabled }: {
           onChange(next);
         }}
       >
-        <ComboboxInput id={id} maxLength={120} placeholder={m.rose_sage_wren()} disabled={disabled} />
+        <ComboboxInput
+          id={id}
+          maxLength={120}
+          placeholder={m.rose_sage_wren()}
+          disabled={disabled}
+        />
         <ComboboxContent>
           <ComboboxEmpty>{items ? m.frosty_sienna_finch() : m.sweet_avocado_lark()}</ComboboxEmpty>
           <ComboboxList>
             {(account: Account) => (
-              <ComboboxItem key={account._id} value={account}>{accountLabel(account)}</ComboboxItem>
+              <ComboboxItem key={account._id} value={account}>
+                {accountLabel(account)}
+              </ComboboxItem>
             )}
           </ComboboxList>
         </ComboboxContent>

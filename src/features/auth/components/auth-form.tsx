@@ -74,7 +74,7 @@ export function AuthForm() {
   const title = isSignUp ? m.auth_create() : m.auth_sign_in();
 
   return (
-    <main className="bg-muted grid min-h-dvh place-items-center px-4 pt-16 pb-8">
+    <main className="grid min-h-dvh place-items-center bg-muted px-4 pt-16 pb-8">
       <div className="flex w-full max-w-sm flex-col gap-4">
         <p className="flex items-center justify-center gap-2 text-sm font-semibold">
           <MessagesSquare aria-hidden="true" className="size-4" /> Mindoc

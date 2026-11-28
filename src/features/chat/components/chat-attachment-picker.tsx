@@ -96,7 +96,7 @@ export function ChatAttachmentPicker({
                 >
                   <FileText data-icon="inline-start" />
                   <span className="truncate">{name}</span>
-                  <span className="text-muted-foreground ml-auto shrink-0">
+                  <span className="ml-auto shrink-0 text-muted-foreground">
                     {formatFileSize(size)}
                   </span>
                 </Button>

@@ -10,17 +10,24 @@ import {
   useRouter,
   useSearch,
 } from "@tanstack/react-router";
-import { AuthLoading, Authenticated, Unauthenticated, useMutation, usePaginatedQuery, useQuery } from "convex/react";
+import {
+  AuthLoading,
+  Authenticated,
+  Unauthenticated,
+  useMutation,
+  usePaginatedQuery,
+  useQuery,
+} from "convex/react";
 import {
   BookOpen,
   ChevronsUpDown,
   CircleAlert,
   CircleUserRound,
+  Ellipsis,
   FolderOpen,
   Languages,
   LogOut,
   Menu,
-  Ellipsis,
   MessageCircle,
   MessagesSquare,
   Pencil,
@@ -31,14 +38,27 @@ import {
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
+import { ThemePicker, ThemeProvider } from "~/components/theme-provider";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
 import { Button, buttonVariants } from "~/components/ui/button";
 import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "~/components/ui/dialog";
 import {
   DropdownMenu,
@@ -77,7 +97,6 @@ import { Spinner } from "~/components/ui/spinner";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { AuthForm } from "../features/auth/components/auth-form.js";
-import { ThemePicker, ThemeProvider } from "~/components/theme-provider";
 import * as m from "../paraglide/messages.js";
 import { getLocale, locales, setLocale } from "../paraglide/runtime.js";
 import type { Locale } from "../paraglide/runtime.js";
@@ -135,13 +154,13 @@ function RootComponent() {
       <AuthLoading>
         <div
           role="status"
-          className="text-muted-foreground flex min-h-dvh items-center justify-center gap-2 text-sm"
+          className="flex min-h-dvh items-center justify-center gap-2 text-sm text-muted-foreground"
         >
           <Spinner aria-hidden="true" /> {m.checking_session()}
         </div>
       </AuthLoading>
       <Unauthenticated>
-        <div className="absolute end-4 top-4 flex gap-2">
+        <div className="absolute inset-e-4 top-4 flex gap-2">
           <ThemePicker />
           <LanguagePicker />
         </div>
@@ -212,13 +231,13 @@ function WorkspaceLayout() {
       <Separator />
       <ScrollArea className="min-h-0 flex-1">
         <nav aria-label={m.chat_history()} className="flex flex-col gap-2 p-3">
-          <h2 className="text-muted-foreground text-xs font-medium">{m.chat_history()}</h2>
+          <h2 className="text-xs font-medium text-muted-foreground">{m.chat_history()}</h2>
           {history.status === "LoadingFirstPage" ? (
-            <p role="status" className="text-muted-foreground text-xs">
+            <p role="status" className="text-xs text-muted-foreground">
               {m.loading_conversations()}
             </p>
           ) : history.results.length === 0 ? (
-            <p className="text-muted-foreground text-xs">{m.no_conversations()}</p>
+            <p className="text-xs text-muted-foreground">{m.no_conversations()}</p>
           ) : (
             <ul className="flex flex-col gap-1">
               {history.results.map((item) => (
@@ -250,7 +269,7 @@ function WorkspaceLayout() {
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="bg-card text-card-foreground flex shrink-0 items-center gap-2 px-3 py-2 sm:px-5">
+      <header className="flex shrink-0 items-center gap-2 bg-card px-3 py-2 text-card-foreground sm:px-5">
         <Sheet open={open} onOpenChange={setOpen}>
           <SheetTrigger
             aria-label={m.open_sidebar()}
@@ -277,7 +296,7 @@ function WorkspaceLayout() {
       <div className="flex min-h-0 flex-1">
         <aside
           aria-label={m.workspace_sidebar()}
-          className="bg-sidebar text-sidebar-foreground hidden w-64 shrink-0 flex-col border-e md:flex"
+          className="hidden w-64 shrink-0 flex-col border-e bg-sidebar text-sidebar-foreground md:flex"
         >
           {navigation}
         </aside>
@@ -289,7 +308,11 @@ function WorkspaceLayout() {
   );
 }
 
-function ChatHistoryItem({ item, active, onNavigate }: {
+function ChatHistoryItem({
+  item,
+  active,
+  onNavigate,
+}: {
   item: { _id: Id<"chatThreads">; title: string };
   active: boolean;
   onNavigate: () => void;
@@ -328,7 +351,12 @@ function ChatHistoryItem({ item, active, onNavigate }: {
     }
     setDialog(undefined);
     const { pathname, search } = router.state.location;
-    if (dialog === "delete" && pathname === "/" && "thread" in search && search.thread === item._id) {
+    if (
+      dialog === "delete" &&
+      pathname === "/" &&
+      "thread" in search &&
+      search.thread === item._id
+    ) {
       onNavigate();
       await router.navigate({ to: "/", search: {}, replace: true });
     }
@@ -374,23 +402,35 @@ function ChatHistoryItem({ item, active, onNavigate }: {
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <Dialog open={dialog === "rename"} onOpenChange={(open) => {
-        if (!open && !busy) setDialog(undefined);
-      }}>
+      <Dialog
+        open={dialog === "rename"}
+        onOpenChange={(open) => {
+          if (!open && !busy) setDialog(undefined);
+        }}
+      >
         <DialogContent showCloseButton={false}>
           <DialogHeader>
             <DialogTitle>{m.silver_fern_mouse()}</DialogTitle>
             <DialogDescription>{m.amber_tulip_wren()}</DialogDescription>
           </DialogHeader>
-          <form className="flex flex-col gap-4" onSubmit={(event) => {
-            event.preventDefault();
-            void submit();
-          }}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+          >
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor={titleId}>{m.tiny_cedar_fox()}</FieldLabel>
-                <Input id={titleId} value={title} onChange={(event) => setTitle(event.target.value)}
-                  maxLength={100} disabled={busy} required />
+                <Input
+                  id={titleId}
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  maxLength={100}
+                  disabled={busy}
+                  required
+                />
               </Field>
             </FieldGroup>
             {error}
@@ -405,13 +445,18 @@ function ChatHistoryItem({ item, active, onNavigate }: {
           </form>
         </DialogContent>
       </Dialog>
-      <AlertDialog open={dialog === "delete"} onOpenChange={(open) => {
-        if (!open && !busy) setDialog(undefined);
-      }}>
+      <AlertDialog
+        open={dialog === "delete"}
+        onOpenChange={(open) => {
+          if (!open && !busy) setDialog(undefined);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{m.red_clover_finch()}</AlertDialogTitle>
-            <AlertDialogDescription>{m.deep_maple_owl({ title: item.title })}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {m.deep_maple_owl({ title: item.title })}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           {error}
           <AlertDialogFooter>
@@ -437,7 +482,9 @@ function UserMenu({ onAccountClick }: { onAccountClick: () => void }) {
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="ghost" className="w-full justify-start" />}>
           {pending ? <Spinner aria-hidden="true" /> : <CircleUserRound />}
-          <span className="min-w-0 truncate">{pending ? m.signing_out() : (username ?? m.account())}</span>
+          <span className="min-w-0 truncate">
+            {pending ? m.signing_out() : (username ?? m.account())}
+          </span>
           <ChevronsUpDown className="ms-auto" />
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top">

@@ -7,7 +7,12 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalQuery, query } from "./_generated/server";
 import type { QueryCtx } from "./_generated/server";
 import { MAX_PROMPT_LENGTH } from "./chatConfig";
-import { readableCollection, readableCollections, readableVersion, viewer } from "./knowledgeAccess";
+import {
+  readableCollection,
+  readableCollections,
+  readableVersion,
+  viewer,
+} from "./knowledgeAccess";
 import schema, { knowledgeChunkContent, knowledgeFormat } from "./schema";
 
 const MAX_PAGE_SIZE = 100;
@@ -446,8 +451,12 @@ export const hydrateAcrossCollections = internalQuery({
       else byCollection.set(chunk.collectionId, [chunk._id]);
     }
     const groups: Array<Array<KnowledgeEvidence>> = await Promise.all(
-      [...byCollection].map(([collectionId, chunkIds]) =>
-        ctx.runQuery(internal.knowledgeSearch.hydrate, { userId, collectionId, chunkIds }),
+      [...byCollection].map(([collectionId, collectionChunkIds]) =>
+        ctx.runQuery(internal.knowledgeSearch.hydrate, {
+          userId,
+          collectionId,
+          chunkIds: collectionChunkIds,
+        }),
       ),
     );
     const byId = new Map(groups.flat().map((hit) => [hit.chunkId, hit]));

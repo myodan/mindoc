@@ -9,7 +9,11 @@ import { Spinner } from "~/components/ui/spinner";
 
 import { api } from "../../../../convex/_generated/api.js";
 import type { Id } from "../../../../convex/_generated/dataModel.js";
-import { ATTACHMENT_ACCEPT, MAX_FILE_BYTES, attachmentMediaType } from "../../../../convex/attachmentConfig.js";
+import {
+  ATTACHMENT_ACCEPT,
+  MAX_FILE_BYTES,
+  attachmentMediaType,
+} from "../../../../convex/attachmentConfig.js";
 import * as m from "../../../paraglide/messages.js";
 import { getLocale } from "../../../paraglide/runtime.js";
 
@@ -146,7 +150,7 @@ export function FileDownloadButton({
         {!compact && <span className="truncate">{name}</span>}
       </Button>
       {error && (
-        <span role="alert" className="text-destructive text-xs">
+        <span role="alert" className="text-xs text-destructive">
           {error}
         </span>
       )}
