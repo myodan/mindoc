@@ -1,6 +1,34 @@
 import { MessageProcessor, STRICT_VALIDATION } from "@a2ui/web_core";
 import type { ActionListener, Catalog, ComponentApi } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
+import { z } from "zod3";
+
+export const chartApi = {
+  name: "Chart",
+  schema: z
+    .object({
+      kind: z.enum(["bar", "line"]).describe("Bar for comparisons; line for ordered trends."),
+      title: z.string().min(1).max(120),
+      seriesLabel: z.string().min(1).max(80).describe("Value label, including units when known."),
+      data: z
+        .array(
+          z
+            .object({
+              label: z.string().min(1).max(80),
+              value: z.number().min(-1e15).max(1e15),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(30),
+    })
+    .strict(),
+};
+
+export const chatCatalog = basicCatalog.copyWith({
+  catalogId: "https://github.com/myodan/mindoc/a2ui/chat-v1",
+  components: [...basicCatalog.components.values(), chartApi],
+});
 
 const declarativeMessages = {
   createSurface: true,
@@ -21,7 +49,7 @@ export function openChatSurfaces(
 export function openChatSurfaces(
   messagesJson: string,
   onAction?: ActionListener,
-  catalog: Catalog<ComponentApi> = basicCatalog,
+  catalog: Catalog<ComponentApi> = chatCatalog,
 ) {
   let messages: unknown;
   try {
@@ -42,10 +70,13 @@ export function openChatSurfaces(
         !surface ||
         typeof surface !== "object" ||
         Array.isArray(surface) ||
-        (surface.catalogId !== undefined && surface.catalogId !== basicCatalog.id)
+        (surface.catalogId !== undefined &&
+          surface.catalogId !== chatCatalog.id &&
+          surface.catalogId !== basicCatalog.id)
       )
         return undefined;
-      surface.catalogId = basicCatalog.id;
+      // Saved surfaces may still identify the original Basic Catalog.
+      surface.catalogId = catalog.id;
     }
   }
 

@@ -111,6 +111,14 @@ export default defineSchema({
       }),
     ),
     jobId: v.optional(v.id("_scheduled_functions")),
+    replyPreview: v.optional(
+      v.object({
+        jobId: v.id("_scheduled_functions"),
+        text: v.string(),
+        messagesJson: v.optional(v.string()),
+        contextVersionIds: v.array(v.id("knowledgeVersions")),
+      }),
+    ),
     stopping: v.optional(v.boolean()),
     outcome: v.optional(chatOutcome),
   }).index("by_ownerId_and_updatedAt", ["ownerId", "updatedAt"]),
@@ -200,6 +208,7 @@ export default defineSchema({
     order: v.number(),
     contextVersionIds: v.array(v.id("knowledgeVersions")),
     citationChunkIds: v.array(v.id("knowledgeChunks")),
+    messagesJson: v.optional(v.string()),
     outcome: knowledgeAnswerOutcome,
     durationMs: v.number(),
     createdAt: v.number(),

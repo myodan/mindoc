@@ -3,17 +3,33 @@ import type { ReactCatalogComponent } from "@a2ui/react";
 import type { MessageProcessor } from "@a2ui/web_core";
 import { injectBasicCatalogStyles } from "@a2ui/web_core/catalogs/basic/v1";
 import type { ActionMessage } from "@a2ui/web_core/v1_0";
-import { Markdown } from "@tanstack/markdown/react";
 import { useEffect, useEffectEvent, useState } from "react";
+import { Streamdown } from "streamdown";
+import type { Components } from "streamdown";
 
 import type { ChatA2uiReply } from "../../../../convex/chatA2ui.js";
 import { openChatSurfaces } from "../lib/chat-a2ui-catalog.js";
-import { shadcnBasicCatalog } from "./chat-a2ui-shadcn.js";
+import { shadcnChatCatalog } from "./chat-a2ui-shadcn.js";
 
 injectBasicCatalogStyles();
 
+const surfaceMarkdownComponents = {
+  a: ({ children }) => <>{children}</>,
+  img: () => null,
+} satisfies Components;
+
 function SurfaceMarkdown({ markdown }: { markdown: string }) {
-  return <Markdown urlTransform={() => null}>{markdown}</Markdown>;
+  return (
+    <Streamdown
+      mode="static"
+      skipHtml
+      controls={false}
+      components={surfaceMarkdownComponents}
+      urlTransform={() => undefined}
+    >
+      {markdown}
+    </Streamdown>
+  );
 }
 
 export default function ChatA2uiSurfaces({
@@ -37,7 +53,7 @@ export default function ChatA2uiSurfaces({
           action: { name, surfaceId, sourceComponentId, timestamp, context, userMessage },
         });
       },
-      shadcnBasicCatalog,
+      shadcnChatCatalog,
     );
     setProcessor(current ?? null);
     return () => current?.dispose();

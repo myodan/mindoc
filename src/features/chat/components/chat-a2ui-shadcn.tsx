@@ -11,12 +11,13 @@ import {
   SliderApi,
   TabsApi,
   TextFieldApi,
-  basicCatalog,
 } from "@a2ui/web_core/catalogs/basic/v1";
 import { useId, useState } from "react";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 
 import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from "~/components/ui/chart";
 import { Checkbox } from "~/components/ui/checkbox";
 import { Dialog, DialogContent, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "~/components/ui/field";
@@ -28,6 +29,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { Textarea } from "~/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import * as m from "~/paraglide/messages.js";
+
+import { chartApi, chatCatalog } from "../lib/chat-a2ui-catalog.js";
 
 function Errors({
   messages,
@@ -63,6 +66,44 @@ const replacements: Record<string, ReactCatalogComponent> = {
       </>
     ),
   ),
+  Chart: createComponentImplementation(chartApi, ({ props, accessibilityRef }) => {
+    const { data, kind, seriesLabel, title } = props;
+    const config = {
+      value: { label: seriesLabel, theme: { light: "var(--chart-3)", dark: "var(--chart-1)" } },
+    };
+    const axes = (
+      <>
+        <CartesianGrid vertical={false} />
+        <XAxis dataKey="label" tickLine={false} tickMargin={8} />
+        <YAxis tickLine={false} width="auto" />
+        <ChartTooltip content={<ChartTooltipContent />} />
+      </>
+    );
+    return (
+      <figure ref={accessibilityRef} className="w-full min-w-0">
+        <figcaption className="text-sm font-medium">{title}</figcaption>
+        <p className="text-xs text-muted-foreground">{seriesLabel}</p>
+        <ChartContainer className="h-64 w-full" config={config}>
+          {kind === "line" ? (
+            <LineChart data={data}>
+              {axes}
+              <Line
+                dataKey="value"
+                isAnimationActive={false}
+                stroke="var(--color-value)"
+                strokeWidth={2}
+              />
+            </LineChart>
+          ) : (
+            <BarChart data={data}>
+              {axes}
+              <Bar dataKey="value" fill="var(--color-value)" isAnimationActive={false} />
+            </BarChart>
+          )}
+        </ChartContainer>
+      </figure>
+    );
+  }),
   Card: createComponentImplementation(CardApi, ({ props, buildChild }) => (
     <Card>
       <CardContent>{props.child && buildChild(props.child)}</CardContent>
@@ -332,9 +373,9 @@ const replacements: Record<string, ReactCatalogComponent> = {
   ),
 };
 
-export const shadcnBasicCatalog = basicCatalog.copyWith<ReactCatalogComponent>({
+export const shadcnChatCatalog = chatCatalog.copyWith<ReactCatalogComponent>({
   components: Array.from(
-    basicCatalog.components.values(),
+    chatCatalog.components.values(),
     (component) => replacements[component.name] ?? component,
   ),
 });

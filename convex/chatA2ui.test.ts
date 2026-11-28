@@ -108,7 +108,11 @@ test("an A2UI batch renders the official catalog and applies ordered updates", (
     JSON.stringify([
       {
         version: "1.0",
-        createSurface: { surfaceId, dataModel: { name: "Initial", accepted: false, choice: [] } },
+        createSurface: {
+          catalogId: "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+          surfaceId,
+          dataModel: { name: "Initial", accepted: false, choice: [] },
+        },
       },
       { version: "1.0", updateComponents: { surfaceId, components } },
       { version: "1.0", updateDataModel: { surfaceId, path: "/name", value: "Updated" } },
@@ -123,6 +127,30 @@ test("an A2UI batch renders the official catalog and applies ordered updates", (
   } finally {
     processor?.dispose();
   }
+});
+
+test.each([
+  { data: [{ label: "January", value: "12" }] },
+  { data: [] },
+  { data: Array.from({ length: 31 }, () => ({ label: "January", value: 12 })) },
+  { color: "red" },
+])("chart rejects invalid or unsupported properties: %j", (properties) => {
+  const chart = {
+    id: "root",
+    component: "Chart",
+    kind: "line",
+    title: "Monthly totals",
+    seriesLabel: "Count",
+    data: [{ label: "January", value: 12 }],
+    ...properties,
+  };
+  expect(
+    openChatSurfaces(
+      JSON.stringify([
+        { version: "1.0", createSurface: { surfaceId: "chart", components: [chart] } },
+      ]),
+    ),
+  ).toBeUndefined();
 });
 
 test.each([

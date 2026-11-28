@@ -4,11 +4,13 @@ Mindoc separates personal chats and attachments from a shared company knowledge 
 
 Use the **…** menu beside a chat in the sidebar to rename it or permanently delete the conversation. Files in **My files** are not deleted with the chat.
 
-For general replies, Mindoc uses the official A2UI agent SDK to generate Basic Catalog surfaces when useful. Try requesting an interactive date form with a confirm button and a submitted-date display. Standard A2UI actions update the original surface without creating a chat message. Knowledge answers continue to use text and citations.
+Mindoc uses the official A2UI agent SDK to generate interactive surfaces. Try asking for a date form with a confirm button, or a line chart of January: 12, February: 18, March: 15. Charts support one series with up to 30 points. Standard A2UI actions update the original surface without creating a chat message. Grounded knowledge answers can include a read-only chart alongside cited text; charts follow the same access controls as the cited answer.
+
+Reply text and renderable A2UI updates stream during generation. In-progress surfaces are read-only and are replaced by the validated final reply. Company knowledge previews are visible only while the reader can access every retrieved document version; the final answer still requires valid citations.
 
 Mindoc uses its shadcn components for Basic Catalog buttons, cards, dividers, form controls, tabs, and dialogs. Other components retain the official A2UI renderer.
 
-Public web search uses a standalone search query rewritten from the current question. The search step receives no chat history, private attachments, or company documents. The configured provider must support the Responses `web_search` tool for web answers with clickable sources.
+Public web search uses a standalone search query rewritten from the current question. The search step receives no chat history, private attachments, or company documents. The assistant can return an A2UI chart for sourced trends or comparisons without an explicit request. The accompanying text and source links remain visible. The configured provider must support the Responses `web_search` tool for web answers with clickable sources.
 
 ## Enable company knowledge
 

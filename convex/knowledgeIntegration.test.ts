@@ -8,6 +8,7 @@ import type { FunctionArgs, GenericDatabaseWriter, SystemDataModel } from "conve
 import { v } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import { openChatSurfaces } from "../src/features/chat/lib/chat-a2ui-catalog";
 import { api, components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalAction } from "./_generated/server";
@@ -198,7 +199,12 @@ function searchToolStream(model: string, name: "search_web" | "search_company", 
   );
 }
 
-function textStream(model: string, text: string) {
+function textStream(
+  model: string,
+  text: string,
+  sourceUrl?: string,
+  continuation?: { text: string; wait: Promise<void> },
+) {
   const item = { type: "message", id: "msg_answer" };
   const events = [
     { type: "response.created", response: { id: "resp_answer", created_at: 1, model } },
@@ -210,18 +216,47 @@ function textStream(model: string, text: string) {
       content_index: 0,
       delta: text,
     },
+    ...(sourceUrl
+      ? [
+          {
+            type: "response.output_text.annotation.added",
+            annotation: {
+              type: "url_citation",
+              url: sourceUrl,
+              title: "Public data",
+              start_index: 0,
+              end_index: 10,
+            },
+          },
+        ]
+      : []),
     { type: "response.output_item.done", output_index: 0, item },
     { type: "response.completed", response: {} },
   ];
+  const encode = (parts: Array<unknown>) =>
+    parts.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("");
+  const headers = { "content-type": "text/event-stream" };
+  if (!continuation) return new Response(encode(events) + "data: [DONE]\n\n", { headers });
+  const encoder = new TextEncoder();
   return new Response(
-    events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("") + "data: [DONE]\n\n",
-    {
-      headers: { "content-type": "text/event-stream" },
-    },
+    new ReadableStream({
+      start: async (controller) => {
+        controller.enqueue(encoder.encode(encode(events.slice(0, 3))));
+        await continuation.wait;
+        controller.enqueue(
+          encoder.encode(
+            encode([{ ...events[2], delta: continuation.text }, ...events.slice(3)]) +
+              "data: [DONE]\n\n",
+          ),
+        );
+        controller.close();
+      },
+    }),
+    { headers },
   );
 }
 
-test("automatic web search sends only a rewritten query, even after a private attachment turn", async () => {
+test.each(["text", "routed", "explicit", "invalid"])("public web reply (%s)", async (mode) => {
   const { t, employee } = await setup();
   const model = DEFAULT_CHAT_MODEL;
   const base = "https://web-route-test.example/v1";
@@ -232,10 +267,22 @@ test("automatic web search sends only a rewritten query, even after a private at
     filename: "private.txt",
     bytes: bytes("Private attachment."),
   });
-  const webQuery = "Latest public population of Seoul";
+  const webQuery =
+    mode === "text"
+      ? "Latest public NVIDIA closing price"
+      : "Public daily NVIDIA closing prices this week";
   const privateHistory = "Private prior thread details";
-  const question = "Find the latest population of Seoul; my private project is Arbutus.";
+  const question =
+    mode === "explicit"
+      ? "이번 주 엔비디아 일별 종가를 꺾은선 차트로 보여줘"
+      : mode === "text"
+        ? "What was NVIDIA's latest closing price? My private project is Arbutus."
+        : "How did NVIDIA's closing price move this week? My private project is Arbutus.";
+  const sourceUrl = "https://example.com/public-prices";
+  const valueLabel = mode === "explicit" ? "종가" : "Closing price";
+  const publicAnswer = mode === "explicit" ? "엔비디아 일별 종가:" : "Public closing prices.";
   const seen: Array<"attachment" | "routing" | "web"> = [];
+  const continuation = Promise.withResolvers<void>();
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (url !== `${base}/responses`) throw new Error(`Unexpected URL: ${url}`);
     const body = JSON.parse(String(init.body));
@@ -250,9 +297,74 @@ test("automatic web search sends only a rewritten query, even after a private at
       seen.push("web");
       expect(input).toContain(webQuery);
       expect(input).not.toContain("Arbutus");
+      expect(input).not.toContain(question);
       expect(input).not.toContain(privateHistory);
       expect(input).not.toContain("private.txt");
-      return Promise.resolve(textStream(model, "Public population answer."));
+      expect(input).toContain(`Current date (UTC): ${new Date().toISOString().slice(0, 10)}`);
+      if (mode === "explicit") {
+        expect(input).toContain("Write the answer, table headers, and chart labels in Korean");
+      } else {
+        expect(input).not.toContain("chart labels in Korean");
+      }
+      expect(input).toContain("return one A2UI surface with a single root Chart");
+      if (mode === "text") return Promise.resolve(textStream(model, publicAnswer, sourceUrl));
+      const messages = [
+        {
+          version: "1.0",
+          createSurface: {
+            surfaceId: "prices",
+            catalogId: "https://github.com/myodan/mindoc/a2ui/chat-v1",
+            components: [
+              {
+                id: "root",
+                component: "Chart",
+                kind: "line",
+                title: valueLabel,
+                seriesLabel: `${valueLabel} ($)`,
+                data:
+                  mode === "invalid"
+                    ? []
+                    : [
+                        { label: "November 23, 2026", value: 165.05 },
+                        { label: "November 24, 2026", value: 155.38 },
+                        { label: "November 25, 2026", value: 149.3 },
+                        { label: "November 27, 2026", value: 150.49 },
+                      ],
+              },
+            ],
+          },
+        },
+      ];
+      if (mode === "explicit") {
+        const { createSurface } = messages[0];
+        const [chart] = createSurface.components;
+        const initial = {
+          version: "1.0",
+          createSurface: {
+            ...createSurface,
+            components: [{ ...chart, data: chart.data.slice(0, 2) }],
+          },
+        };
+        const update = {
+          version: "1.0",
+          updateComponents: { surfaceId: createSurface.surfaceId, components: [chart] },
+        };
+        return Promise.resolve(
+          textStream(
+            model,
+            `${publicAnswer}\n<a2ui-json>\n[${JSON.stringify(initial)},`,
+            sourceUrl,
+            {
+              // The provider can end while the wrapper is still open. Both complete
+              // messages must survive the handoff from preview to saved reply.
+              text: `${JSON.stringify(update)}]`,
+              wait: continuation.promise,
+            },
+          ),
+        );
+      }
+      const reply = `${publicAnswer}\n<a2ui-json>\n${JSON.stringify(messages)}\n</a2ui-json>`;
+      return Promise.resolve(textStream(model, reply, sourceUrl));
     }
     seen.push("attachment");
     expect(input).toContain(privateHistory);
@@ -269,13 +381,54 @@ test("automatic web search sends only a rewritten query, even after a private at
   });
   await drain();
   await employee.mutation(chat.send, { threadId, prompt: question, model });
+  if (mode === "explicit") {
+    vi.advanceTimersByTime(1_000);
+    try {
+      await vi.waitFor(async () => {
+        const pending = await employee.query(chat.getThread, { threadId });
+        expect(pending?.status).toBe("generating");
+        expect(pending?.replyPreview?.trim()).toBe(publicAnswer);
+        expect(pending?.surfacePreview).toContain('"value":155.38');
+        expect(pending?.surfacePreview).not.toContain('"value":150.49');
+      });
+    } finally {
+      continuation.resolve();
+    }
+  }
   await drain();
   expect(seen).toEqual(["attachment", "routing", "web"]);
-  expect(
-    (await employee.query(chat.listMessages, { threadId, paginationOpts })).page,
-  ).toContainEqual(
-    expect.objectContaining({ role: "assistant", text: "Public population answer." }),
+  expect((await employee.query(chat.getThread, { threadId }))?.surfacePreview).toBeUndefined();
+  const { page } = await employee.query(chat.listMessages, { threadId, paginationOpts });
+  const reply = page.find(
+    (message) => message.role === "assistant" && message.text === publicAnswer,
   );
+  if (!reply) throw new Error("Expected the original public web reply.");
+  expect(reply.parts).toContainEqual(
+    expect.objectContaining({ type: "source-url", url: sourceUrl }),
+  );
+  const surface = await employee.query(chat.surfaceReply, { threadId, order: reply.order });
+  if (mode === "routed" || mode === "explicit") {
+    const processor = surface && openChatSurfaces(surface.messagesJson);
+    if (!processor) throw new Error("Expected a published chart.");
+    try {
+      const root = processor.getSurface("prices")?.componentsModel.get("root");
+      expect(root?.type).toBe("Chart");
+      expect(root?.properties).toMatchObject({
+        kind: "line",
+        seriesLabel: `${valueLabel} ($)`,
+        data: [
+          { label: "November 23, 2026", value: 165.05 },
+          { label: "November 24, 2026", value: 155.38 },
+          { label: "November 25, 2026", value: 149.3 },
+          { label: "November 27, 2026", value: 150.49 },
+        ],
+      });
+    } finally {
+      processor.dispose();
+    }
+  } else {
+    expect(surface).toBeNull();
+  }
 });
 
 test.each([true, false])("automatic company routing honors staff access (%s)", async (approved) => {
@@ -325,7 +478,7 @@ test.each(["Choose a date.", ""])(
   async (prose) => {
     const { t, employee, admin } = await setup();
     const model = DEFAULT_CHAT_MODEL;
-    const prompt = "Make a form to choose a date and confirm it.";
+    const prompt = "Make a date form and a bar chart for January: 12, February: 18.";
     vi.stubEnv("OPENAI_API_KEY", "fixture-key");
     vi.stubEnv("OPENAI_BASE_URL", "https://card-test.example/v1");
     await t.mutation(internal.chat.saveModelCatalog, { chatModels: [{ id: model, efforts: [] }] });
@@ -335,10 +488,10 @@ test.each(["Choose a date.", ""])(
         version: "1.0",
         createSurface: {
           surfaceId: "schedule",
-          catalogId: "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+          catalogId: "https://github.com/myodan/mindoc/a2ui/chat-v1",
           dataModel: { date: "2027-01-20" },
           components: [
-            { id: "root", component: "Column", children: ["date", "confirm"] },
+            { id: "root", component: "Column", children: ["date", "confirm", "chart"] },
             {
               id: "date",
               component: "DateTimeInput",
@@ -354,6 +507,17 @@ test.each(["Choose a date.", ""])(
               },
             },
             { id: "label", component: "Text", text: "Confirm date" },
+            {
+              id: "chart",
+              component: "Chart",
+              kind: "bar",
+              title: "Monthly totals",
+              seriesLabel: "Count",
+              data: [
+                { label: "January", value: 12 },
+                { label: "February", value: 18 },
+              ],
+            },
           ],
         },
       },
@@ -366,6 +530,7 @@ test.each(["Choose a date.", ""])(
       providerCalls++;
       const body = JSON.parse(String(init.body));
       expect(body.stream).toBe(true);
+      expect(JSON.stringify(body.input)).toContain("Bar for comparisons; line for ordered trends.");
       expect(body.tools.map(({ name }: { name: string }) => name)).toEqual([
         "search_company",
         "search_web",
@@ -404,7 +569,7 @@ test.each(["Choose a date.", ""])(
     if (!assistant) throw new Error("Expected an assistant turn.");
     const slot = { threadId, order: assistant.order };
     expect(await employee.query(chat.surfaceReply, slot)).toMatchObject({
-      messagesJson: expect.stringContaining("DateTimeInput"),
+      messagesJson: expect.stringContaining('"component":"Chart"'),
     });
     const action = {
       name: "confirm",
@@ -634,6 +799,21 @@ test.each(generationJobNames)(
           collectionId,
           question: prompt,
         });
+        const text = "The support window is";
+        expect(
+          await ctx.runMutation(internal.chat.updateReplyPreview, {
+            ...slot,
+            text,
+            messagesJson: completion.messagesJson,
+            contextVersionIds: completion.contextVersionIds,
+          }),
+        ).toBe(true);
+        expect(await employee.query(chat.getThread, { threadId })).toMatchObject({
+          status: "generating",
+          replyPreview: text,
+          surfacePreview: completion.messagesJson,
+        });
+        expect(await admin.query(chat.getThread, { threadId })).toBeNull();
         const committed = await ctx.runMutation(internal.chat.publishKnowledgeAnswer, {
           threadId,
           promptMessageId,
@@ -657,7 +837,7 @@ test.each(generationJobNames)(
     const cited = await registerVersion({
       title,
       filename: "support-v1.md",
-      text: "The support window is twelve minutes.",
+      text: "The support window is twelve minutes on weekdays and twenty minutes on weekends.",
     });
     const uncited = await registerVersion({
       title: "Local hours",
@@ -691,8 +871,31 @@ test.each(generationJobNames)(
     expect(await messages()).toMatchObject([{ role: "user", text: prompt }]);
 
     const text = `${cited.text} [1]`;
+    const messagesJson = JSON.stringify([
+      {
+        version: "1.0",
+        createSurface: {
+          surfaceId: "support",
+          catalogId: "https://github.com/myodan/mindoc/a2ui/chat-v1",
+          components: [
+            {
+              id: "root",
+              component: "Chart",
+              kind: "bar",
+              title: "Support window",
+              seriesLabel: "Minutes",
+              data: [
+                { label: "Weekdays", value: 12 },
+                { label: "Weekends", value: 20 },
+              ],
+            },
+          ],
+        },
+      },
+    ]);
     fixture.completion = {
       text,
+      messagesJson,
       contextVersionIds: [cited.versionId, uncited.versionId],
       citationChunkIds: [chunk._id],
       outcome: "grounded",
@@ -712,9 +915,11 @@ test.each(generationJobNames)(
     const answer = (await messages()).find(({ role }) => role === "assistant");
     if (!answer) throw new Error("Published answer is missing from the thread.");
     expect(answer.text).toBe(text);
+    expect((await employee.query(chat.getThread, { threadId }))?.replyPreview).toBeUndefined();
     const sources = () => employee.query(chat.knowledgeSources, { threadId, order: answer.order });
     const expectedSources = {
       outcome: "grounded",
+      messagesJson,
       sources: [
         {
           _id: chunk._id,

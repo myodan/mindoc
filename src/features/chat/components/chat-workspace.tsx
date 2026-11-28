@@ -1,8 +1,6 @@
 import type { ActionMessage } from "@a2ui/web_core/v1_0";
 import { useUIMessages } from "@convex-dev/agent/react";
 import type { UIMessage } from "@convex-dev/agent/react";
-import { Markdown } from "@tanstack/markdown/react";
-import type { MarkdownComponents } from "@tanstack/markdown/react";
 import { ClientOnly, Link, getRouteApi, useRouter } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
@@ -29,6 +27,8 @@ import {
   useState,
 } from "react";
 import type { ComponentProps } from "react";
+import { Streamdown, defaultUrlTransform } from "streamdown";
+import type { Components } from "streamdown";
 
 import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
 import { Bubble, BubbleContent } from "~/components/ui/bubble";
@@ -156,13 +156,13 @@ const markdownComponents = {
       </CodeBlock>
     );
   },
-} satisfies MarkdownComponents;
+  img: () => null,
+} satisfies Components;
 
 const knowledgeMarkdownComponents = {
   ...markdownComponents,
   a: ({ children }) => <>{children}</>,
-  img: () => null,
-} satisfies MarkdownComponents;
+} satisfies Components;
 
 const ChatMessage = memo(function ChatMessage({
   message,
@@ -227,8 +227,9 @@ const ChatMessage = memo(function ChatMessage({
     );
   }
 
-  let surfaceReply: ChatA2uiReply | undefined = nativeSurface
-    ? { messagesJson: nativeSurface.messagesJson, summary: "" }
+  const messagesJson = knowledgeThreadId ? sources?.messagesJson : nativeSurface?.messagesJson;
+  let surfaceReply: ChatA2uiReply | undefined = messagesJson
+    ? { messagesJson, summary: "" }
     : undefined;
   if (!surfaceReply && !knowledgeThreadId && message.role === "assistant") {
     for (const part of message.parts) {
@@ -285,14 +286,15 @@ const ChatMessage = memo(function ChatMessage({
         {text && (
           <Bubble variant="ghost" className="w-full">
             <BubbleContent className="chat-markdown w-full wrap-anywhere">
-              <Markdown
+              <Streamdown
+                mode="static"
+                skipHtml
+                controls={false}
                 components={knowledgeThreadId ? knowledgeMarkdownComponents : markdownComponents}
-                urlTransform={(_url, kind, safeUrl) =>
-                  knowledgeThreadId || kind === "image" ? null : safeUrl
-                }
+                urlTransform={knowledgeThreadId ? () => undefined : defaultUrlTransform}
               >
                 {text}
-              </Markdown>
+              </Streamdown>
             </BubbleContent>
           </Bubble>
         )}
@@ -680,6 +682,39 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                   ))}
                   {isLoading && (
                     <MessageScrollerItem messageId="generation-status">
+                      {(thread.replyPreview || thread.surfacePreview) && (
+                        <Message role="article" aria-label="Mindoc">
+                          <MessageContent>
+                            <MessageHeader>Mindoc</MessageHeader>
+                            {thread.replyPreview && (
+                              <Bubble variant="ghost" className="w-full">
+                                <BubbleContent className="chat-markdown w-full wrap-anywhere">
+                                  <Streamdown
+                                    isAnimating
+                                    skipHtml
+                                    controls={false}
+                                    components={knowledgeMarkdownComponents}
+                                    urlTransform={() => undefined}
+                                  >
+                                    {thread.replyPreview}
+                                  </Streamdown>
+                                </BubbleContent>
+                              </Bubble>
+                            )}
+                            {thread.surfacePreview && (
+                              <div inert>
+                                <ClientOnly>
+                                  <Suspense fallback={null}>
+                                    <ChatA2uiSurfaces
+                                      reply={{ messagesJson: thread.surfacePreview, summary: "" }}
+                                    />
+                                  </Suspense>
+                                </ClientOnly>
+                              </div>
+                            )}
+                          </MessageContent>
+                        </Message>
+                      )}
                       <p
                         role="status"
                         className="flex items-center gap-2 text-xs text-muted-foreground"
@@ -746,11 +781,6 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
             {!opening && !unavailable && knowledgeNotice && (
               <p role="status" className="text-xs text-muted-foreground">
                 {knowledgeNotice}
-              </p>
-            )}
-            {!scopedThread && (
-              <p role="status" className="text-xs text-muted-foreground">
-                {m.sweet_maple_stork()}
               </p>
             )}
             <form

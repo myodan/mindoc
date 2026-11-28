@@ -7,7 +7,7 @@ import {
   vStreamArgs,
   vStreamUIMessagesReturnValue,
 } from "@convex-dev/agent";
-import { vStreamDelta, vStreamMessage } from "@convex-dev/agent/validators";
+import { vSource, vStreamDelta, vStreamMessage } from "@convex-dev/agent/validators";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { getFunctionName, paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { ConvexError, v } from "convex/values";
@@ -391,6 +391,8 @@ export const getThread = query({
     v.object({
       title: v.string(),
       status: threadStatus,
+      replyPreview: v.optional(v.string()),
+      surfacePreview: v.optional(v.string()),
       knowledgeCollection: v.optional(knowledgeCollection),
       knowledgeMode: v.optional(v.union(v.literal("auto"), v.literal("search"))),
       knowledgeStartOrder: v.optional(v.number()),
@@ -399,19 +401,76 @@ export const getThread = query({
   handler: async (ctx, { threadId }) => {
     const thread = await ownedThread(ctx, threadId);
     if (!thread) return null;
+    const status = await generationState(ctx, thread);
+    const preview = thread.replyPreview;
+    const activePreview =
+      status === "generating" && preview?.jobId === thread.jobId ? preview : undefined;
     if (!thread.knowledgeCollectionId && !thread.knowledgeMode)
-      return { title: thread.title, status: await generationState(ctx, thread) };
+      return {
+        title: thread.title,
+        status,
+        replyPreview: activePreview?.text,
+        surfacePreview: activePreview?.messagesJson,
+      };
     const access = await knowledgeThreadAccess(ctx, thread);
     if (!access) return null;
+    const previewVersions =
+      activePreview?.contextVersionIds.length &&
+      (await readContextVersions(activePreview.contextVersionIds, access.collection?._id, (id) =>
+        readableVersion(ctx, access.user, id),
+      ));
     return {
       title: thread.title,
-      status: await generationState(ctx, thread),
+      status,
+      replyPreview: previewVersions ? activePreview.text : undefined,
+      surfacePreview: previewVersions ? activePreview.messagesJson : undefined,
       knowledgeCollection: access.collection
         ? { _id: access.collection._id, name: access.collection.name }
         : undefined,
       knowledgeMode: thread.knowledgeMode,
       knowledgeStartOrder: thread.knowledgeStartOrder,
     };
+  },
+});
+
+export const updateReplyPreview = internalMutation({
+  args: {
+    ...generationSlot,
+    text: v.string(),
+    messagesJson: v.optional(v.string()),
+    contextVersionIds: v.array(v.id("knowledgeVersions")),
+  },
+  returns: v.boolean(),
+  handler: async (ctx, { threadId, promptMessageId, text, messagesJson, contextVersionIds }) => {
+    const thread = await ctx.db.get("chatThreads", threadId);
+    if (
+      !thread?.jobId ||
+      thread.stopping ||
+      thread.lastPrompt?.messageId !== promptMessageId ||
+      text.length > MAX_KNOWLEDGE_ANSWER_LENGTH ||
+      (messagesJson !== undefined && messagesJson.length > 24_000)
+    )
+      return false;
+    if (thread.knowledgeCollectionId || thread.knowledgeMode) {
+      const access = await activeKnowledgeSlot(ctx, thread, promptMessageId);
+      if (
+        !access ||
+        !contextVersionIds.length ||
+        !(await readContextVersions(contextVersionIds, access.collection?._id, (id) =>
+          readableVersion(ctx, access.user, id),
+        ))
+      )
+        return false;
+    } else if (contextVersionIds.length) {
+      return false;
+    }
+    await ctx.db.patch("chatThreads", threadId, {
+      replyPreview:
+        text || messagesJson
+          ? { jobId: thread.jobId, text, messagesJson, contextVersionIds }
+          : undefined,
+    });
+    return true;
   },
 });
 
@@ -484,7 +543,11 @@ export const knowledgeSources = query({
   args: { threadId: v.string(), order: v.number() },
   returns: v.union(
     v.null(),
-    v.object({ sources: v.array(knowledgeSource), outcome: knowledgeAnswerOutcome }),
+    v.object({
+      sources: v.array(knowledgeSource),
+      outcome: knowledgeAnswerOutcome,
+      messagesJson: v.optional(v.string()),
+    }),
   ),
   handler: async (ctx, { threadId, order }) => {
     if (!Number.isSafeInteger(order) || order < 0) return null;
@@ -501,7 +564,7 @@ export const knowledgeSources = query({
     );
     if (!versions) return null;
     const sources = await readCitationSources(ctx, answer.citationChunkIds, versions);
-    return sources ? { sources, outcome: answer.outcome } : null;
+    return sources ? { sources, outcome: answer.outcome, messagesJson: answer.messagesJson } : null;
   },
 });
 
@@ -799,6 +862,7 @@ export const publishKnowledgeAnswer = internalMutation({
   args: {
     ...generationSlot,
     text: v.string(),
+    messagesJson: v.optional(v.string()),
     contextVersionIds: v.array(v.id("knowledgeVersions")),
     citationChunkIds: v.array(v.id("knowledgeChunks")),
     outcome: knowledgeAnswerOutcome,
@@ -807,7 +871,16 @@ export const publishKnowledgeAnswer = internalMutation({
   returns: v.boolean(),
   handler: async (
     ctx,
-    { threadId, promptMessageId, text, contextVersionIds, citationChunkIds, outcome, durationMs },
+    {
+      threadId,
+      promptMessageId,
+      text,
+      messagesJson,
+      contextVersionIds,
+      citationChunkIds,
+      outcome,
+      durationMs,
+    },
   ) => {
     if (!Number.isFinite(durationMs) || durationMs < 0) return false;
     const thread = await ctx.db.get("chatThreads", threadId);
@@ -834,6 +907,7 @@ export const publishKnowledgeAnswer = internalMutation({
         return false;
     } else if (
       citationChunkIds.length ||
+      messagesJson !== undefined ||
       (outcome === "general" &&
         (thread.knowledgeMode !== "auto" ||
           versions.size ||
@@ -857,6 +931,7 @@ export const publishKnowledgeAnswer = internalMutation({
       threadId,
       order,
       contextVersionIds,
+      messagesJson,
       citationChunkIds,
       outcome,
       durationMs,
@@ -866,6 +941,7 @@ export const publishKnowledgeAnswer = internalMutation({
     else await ctx.db.insert("knowledgeAnswers", fields);
     await ctx.db.patch("chatThreads", threadId, {
       jobId: undefined,
+      replyPreview: undefined,
       stopping: undefined,
       outcome: outcome === "failed" ? "failed" : "idle",
     });
@@ -881,6 +957,7 @@ export const finish = internalMutation({
     if (thread?.jobId && thread.lastPrompt?.messageId === promptMessageId) {
       await ctx.db.patch("chatThreads", threadId, {
         jobId: undefined,
+        replyPreview: undefined,
         stopping: undefined,
         outcome: thread.stopping && outcome !== "idle" ? "stopped" : outcome,
       });
@@ -946,9 +1023,14 @@ export const storeSurfaceUpdate = internalMutation({
 });
 
 export const publishSurfaceReply = internalMutation({
-  args: { ...generationSlot, text: v.string(), messagesJson: v.optional(v.string()) },
+  args: {
+    ...generationSlot,
+    text: v.string(),
+    messagesJson: v.optional(v.string()),
+    sources: v.optional(v.array(vSource)),
+  },
   returns: v.boolean(),
-  handler: async (ctx, { threadId, promptMessageId, text, messagesJson }) => {
+  handler: async (ctx, { threadId, promptMessageId, text, messagesJson, sources }) => {
     const thread = await ctx.db.get("chatThreads", threadId);
     if (
       !thread?.jobId ||
@@ -963,6 +1045,7 @@ export const publishSurfaceReply = internalMutation({
       userId: thread.ownerId,
       promptMessageId,
       message: { role: "assistant", content: text },
+      metadata: sources ? { sources } : undefined,
     });
     if (messagesJson)
       await ctx.db.insert("chatSurfaces", {
@@ -973,6 +1056,7 @@ export const publishSurfaceReply = internalMutation({
       });
     await ctx.db.patch("chatThreads", threadId, {
       jobId: undefined,
+      replyPreview: undefined,
       stopping: undefined,
       outcome: "idle",
     });

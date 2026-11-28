@@ -1,7 +1,5 @@
 # pnpm
 /configure-selective-highlighting
-/custom-extensions
-/docs-features
 /extend-language-support
 /getting-started
 /integrate-framework-code-blocks
@@ -9,12 +7,8 @@
 /migrate-from-nextjs
 /migrate-from-react-router
 /migrate-v8-to-v9
-/octane-rendering
-/production-pipelines
-/react-rendering
 /react-router
 /react-start
-/render-markdown
 /router-query
 /table-state
 /theme-and-annotate-code
