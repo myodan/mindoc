@@ -1,6 +1,6 @@
 services:
   backend:
-    image: ghcr.io/convex/convex-backend:latest
+    build: ./docker/convex
     stop_grace_period: 10s
     stop_signal: SIGINT
     ports:

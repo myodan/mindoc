@@ -87,3 +87,60 @@ export async function retrieveKnowledge(
   }
   return selected;
 }
+
+export async function retrieveAcrossCollections(
+  ctx: ActionCtx,
+  userId: Id<"users">,
+  question: string,
+  signal: AbortSignal,
+): Promise<Array<KnowledgeEvidence>> {
+  if (question.length > MAX_PROMPT_LENGTH || !/[\p{L}\p{N}]/u.test(question)) return [];
+  const collections = await ctx.runQuery(internal.knowledgeSearch.retrievalCollections, { userId });
+  if (!collections.length) return [];
+  signal.throwIfAborted();
+  const [vector] = await embedKnowledgeTexts([question], signal);
+  const semantic: Array<{ _id: ChunkId; _score: number }> = [];
+  const lexical: Array<Array<ChunkId>> = [];
+  for (let index = 0; index < collections.length; index += 8) {
+    signal.throwIfAborted();
+    const batch = collections.slice(index, index + 8);
+    const matches = await Promise.all(batch.map(async (collectionId) => ({
+      collectionId,
+      ids: await ctx.runQuery(internal.knowledgeSearch.lexical, { userId, collectionId, question }),
+    })));
+    const allowed = matches.flatMap(({ collectionId, ids }) => ids === null ? [] : [collectionId]);
+    for (const match of matches) {
+      if (match.ids?.length) lexical.push(match.ids);
+    }
+    if (allowed.length) semantic.push(...await ctx.vectorSearch("knowledgeChunks", "by_embedding", {
+      vector,
+      limit: MAX_VECTOR_CANDIDATES,
+      filter: (q) => q.or(...allowed.map((id) => q.eq("activeScope", id))),
+    }));
+  }
+  const keywordIds: Array<ChunkId> = [];
+  for (let rank = 0; rank < MAX_VECTOR_CANDIDATES; rank++) {
+    for (const ids of lexical) {
+      if (ids[rank]) keywordIds.push(ids[rank]);
+    }
+  }
+  const ranked = fuseRanks(keywordIds, semantic
+    .filter(({ _score }) => _score >= MIN_VECTOR_SIMILARITY)
+    .sort((a, b) => b._score - a._score)
+    .slice(0, MAX_VECTOR_CANDIDATES).map(({ _id }) => _id));
+  signal.throwIfAborted();
+  const candidates = await ctx.runQuery(internal.knowledgeSearch.hydrateAcrossCollections, {
+    userId,
+    chunkIds: ranked.slice(0, MAX_VECTOR_CANDIDATES),
+  });
+  const selected: Array<KnowledgeEvidence> = [];
+  const counts = new Map<Id<"knowledgeDocuments">, number>();
+  for (const hit of candidates) {
+    const count = counts.get(hit.documentId) ?? 0;
+    if (count >= MAX_CHUNKS_PER_DOCUMENT) continue;
+    selected.push(hit);
+    if (selected.length === MAX_CONTEXT_CHUNKS) break;
+    counts.set(hit.documentId, count + 1);
+  }
+  return selected;
+}

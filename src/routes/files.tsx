@@ -1,6 +1,6 @@
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
-import { ArrowLeft, FileText, FolderOpen, Trash2 } from "lucide-react";
+import { FileText, FolderOpen, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { Alert, AlertDescription } from "~/components/ui/alert";
@@ -14,7 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
-import { Button, buttonVariants } from "~/components/ui/button";
+import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import {
   Empty,
@@ -39,15 +39,10 @@ import {
 import type { FileChoice } from "../features/files/components/user-files.js";
 
 export const Route = createFileRoute("/files")({
-  validateSearch: (search: Record<string, unknown>): { thread?: string } => ({
-    thread:
-      typeof search.thread === "string" && search.thread.length <= 128 ? search.thread : undefined,
-  }),
   component: FilesPage,
 });
 
 function FilesPage() {
-  const { thread } = Route.useSearch();
   const locale = getLocale();
   const usage = useQuery(api.files.usage);
   const files = usePaginatedQuery(api.files.list, {}, { initialNumItems: 20 });
@@ -76,9 +71,6 @@ function FilesPage() {
         <h1 className="flex items-center gap-2 text-lg font-semibold">
           <FolderOpen size={18} aria-hidden="true" /> {m.velvet_comet_brook()}
         </h1>
-        <Link to="/" search={{ thread }} className={buttonVariants({ variant: "ghost" })}>
-          <ArrowLeft data-icon="inline-start" /> {m.amber_otter_leaf()}
-        </Link>
       </div>
 
       <Card>

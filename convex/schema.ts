@@ -22,7 +22,12 @@ export const knowledgeCollectionPolicy = v.object({
   allStaff: v.boolean(),
   groupIds: v.array(v.id("knowledgeGroups")),
 });
-export const knowledgeFormat = v.union(v.literal("pdf"), v.literal("docx"), v.literal("markdown"));
+export const knowledgeFormat = v.union(
+  v.literal("pdf"),
+  v.literal("docx"),
+  v.literal("hwp"),
+  v.literal("markdown"),
+);
 export const knowledgeVersionStatus = v.union(
   v.literal("queued"),
   v.literal("processing"),
@@ -54,6 +59,7 @@ export const knowledgeAuditKind = v.union(
   v.literal("index_retried"),
 );
 export const knowledgeAnswerOutcome = v.union(
+  v.literal("general"),
   v.literal("grounded"),
   v.literal("no_evidence"),
   v.literal("failed"),
@@ -86,10 +92,18 @@ export default defineSchema({
   chatThreads: defineTable({
     ownerId: v.id("users"),
     knowledgeCollectionId: v.optional(v.id("knowledgeCollections")),
+    knowledgeMode: v.optional(v.union(v.literal("auto"), v.literal("search"))),
+    previousPrompt: v.optional(v.object({ messageId: v.string(), order: v.number() })),
+    knowledgeStartOrder: v.optional(v.number()),
+    skipKnowledge: v.optional(v.boolean()),
     agentThreadId: v.string(),
     title: v.string(),
     updatedAt: v.number(),
-    lastPrompt: v.optional(v.object({ messageId: v.string(), order: v.number() })),
+    lastPrompt: v.optional(v.object({
+      messageId: v.string(),
+      order: v.number(),
+      webSearch: v.optional(v.literal(true)),
+    })),
     jobId: v.optional(v.id("_scheduled_functions")),
     stopping: v.optional(v.boolean()),
     outcome: v.optional(chatOutcome),

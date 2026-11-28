@@ -2,7 +2,10 @@ import type { Id } from "./_generated/dataModel";
 
 export type KnowledgeGeneration = {
   userId: Id<"users">;
-  collectionId: Id<"knowledgeCollections">;
+  collectionId?: Id<"knowledgeCollections">;
+  mode?: "auto" | "search";
+  previousQuestion?: string;
+  skipKnowledge?: boolean;
   question: string;
 };
 
@@ -13,8 +16,8 @@ const citationPattern = /\[([0-9]+)\]/g;
 
 export function noKnowledgeEvidence(question: string): string {
   return /\p{Script=Hangul}/u.test(question)
-    ? "이 컬렉션에서 질문에 답할 만한 근거를 찾지 못했습니다. 문서 제목이나 관련 용어를 넣어 다시 질문해 주세요."
-    : "I couldn't find enough evidence in this collection to answer. Try asking again with a document title or a relevant term.";
+    ? "접근 가능한 자료에서 질문에 답할 만한 근거를 찾지 못했습니다. 문서 제목이나 관련 용어를 넣어 다시 질문해 주세요."
+    : "I couldn't find enough evidence in the available sources. Try asking again with a document title or a relevant term.";
 }
 
 export function knowledgeCitationOrder(text: string, sourceCount: number): Array<number> | null {

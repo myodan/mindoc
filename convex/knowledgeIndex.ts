@@ -15,7 +15,7 @@ import {
 import type { KnowledgeFileFormat } from "./knowledgeParser";
 
 const INDEX_FAILED = "Indexing failed. Try again.";
-const MODEL_DISABLED = "Knowledge indexing is disabled or OpenAI is not configured.";
+const MODEL_UNCONFIGURED = "OpenAI is not configured for knowledge indexing.";
 
 type IndexTarget = { storageId: Id<"_storage">; format: KnowledgeFileFormat };
 
@@ -46,7 +46,7 @@ export const indexVersion = internalAction({
       if (!knowledgeModelConfigured()) {
         await ctx.runMutation(internal.knowledgeDocuments.failVersion, {
           ...args,
-          error: MODEL_DISABLED,
+          error: MODEL_UNCONFIGURED,
         });
         return null;
       }

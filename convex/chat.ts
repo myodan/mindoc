@@ -21,6 +21,7 @@ import { ATTACHMENT_PROTOCOL, MAX_CONTEXT_FILE_BYTES } from "./attachmentConfig"
 import { MAX_PROMPT_LENGTH, isAllowedChatModel } from "./chatConfig";
 import { readableCollection, readableVersion, viewer } from "./knowledgeAccess";
 import {
+  MAX_KNOWLEDGE_ANSWER_LENGTH,
   MAX_KNOWLEDGE_ANSWER_SOURCES,
   knowledgeCitationOrder,
   noKnowledgeEvidence,
@@ -47,7 +48,6 @@ const knowledgeSource = schema
 const generationSlot = { threadId: v.id("chatThreads"), promptMessageId: v.string() };
 
 function configuredKnowledgeStatus() {
-  if (env.KNOWLEDGE_MODEL_ENABLED !== "true") return "disabled";
   return env.OPENAI_API_KEY?.trim() ? "ready" : "unconfigured";
 }
 
@@ -113,10 +113,13 @@ async function activeAgentThread(ctx: QueryCtx, thread: Doc<"chatThreads">) {
 }
 
 async function knowledgeThreadAccess(ctx: QueryCtx, thread: Doc<"chatThreads">) {
-  if (!thread.knowledgeCollectionId) return null;
+  if (!thread.knowledgeCollectionId && !thread.knowledgeMode) return null;
   const user = await ctx.db.get("users", thread.ownerId);
-  const collection = await readableCollection(ctx, user, thread.knowledgeCollectionId);
-  return collection && user && (await activeAgentThread(ctx, thread)) ? { user, collection } : null;
+  if (!user?.knowledgeRole || !(await activeAgentThread(ctx, thread))) return null;
+  const collection = thread.knowledgeCollectionId
+    ? await readableCollection(ctx, user, thread.knowledgeCollectionId)
+    : null;
+  return thread.knowledgeCollectionId && !collection ? null : { user, collection };
 }
 
 async function activeKnowledgeSlot(
@@ -148,6 +151,7 @@ async function knowledgeQuestion(
   ctx: QueryCtx,
   thread: Doc<"chatThreads">,
   promptMessageId: string,
+  expectedOrder = thread.lastPrompt?.order,
 ) {
   const [prompt] = await ctx.runQuery(components.agent.messages.getMessagesByIds, {
     messageIds: [promptMessageId],
@@ -155,7 +159,7 @@ async function knowledgeQuestion(
   if (
     prompt?.threadId !== thread.agentThreadId ||
     prompt.userId !== thread.ownerId ||
-    prompt.order !== thread.lastPrompt?.order ||
+    prompt.order !== expectedOrder ||
     prompt.status !== "success" ||
     prompt.message?.role !== "user" ||
     prompt.fileIds?.length
@@ -184,7 +188,7 @@ type ReadableKnowledgeVersions = Map<Id<"knowledgeVersions">, ReadableKnowledgeV
 
 async function readContextVersions(
   versionIds: Array<Id<"knowledgeVersions">>,
-  collectionId: Id<"knowledgeCollections">,
+  collectionId: Id<"knowledgeCollections"> | undefined,
   readVersion: VersionReader,
 ) {
   if (
@@ -194,7 +198,7 @@ async function readContextVersions(
     return null;
   const versions: ReadableKnowledgeVersions = new Map();
   for (const result of await Promise.all(versionIds.map(readVersion))) {
-    if (result?.collection._id !== collectionId) return null;
+    if (!result || (collectionId && result.collection._id !== collectionId)) return null;
     versions.set(result.version._id, result);
   }
   return versions;
@@ -252,7 +256,7 @@ async function generationState(
 async function queueReply(
   ctx: MutationCtx,
   threadId: Id<"chatThreads">,
-  prompt: { messageId: string; order: number },
+  prompt: NonNullable<Doc<"chatThreads">["lastPrompt"]>,
   settings: Infer<typeof chatModelSettings>,
   knowledge = false,
 ) {
@@ -269,6 +273,7 @@ async function queueReply(
   const jobId = await ctx.scheduler.runAfter(0, internal.chatGeneration.generate, {
     threadId,
     promptMessageId: prompt.messageId,
+    webSearch: prompt.webSearch,
     ...settings,
   });
   await ctx.db.patch("chatThreads", threadId, {
@@ -291,7 +296,7 @@ export const listThreads = query({
       .withIndex("by_ownerId_and_updatedAt", (q) => q.eq("ownerId", ownerId))
       .order("desc")
       .paginate(paginationOpts);
-    if (!page.page.some((thread) => thread.knowledgeCollectionId)) {
+    if (!page.page.some((thread) => thread.knowledgeCollectionId || thread.knowledgeMode)) {
       return { ...page, page: page.page.map(({ _id, title }) => ({ _id, title })) };
     }
     const user = await ctx.db.get("users", ownerId);
@@ -302,6 +307,8 @@ export const listThreads = query({
     const items = await Promise.all(
       page.page.map(async (thread) => {
         const { _id, title, knowledgeCollectionId } = thread;
+        if (thread.knowledgeMode && (!user?.knowledgeRole || !(await activeAgentThread(ctx, thread))))
+          return null;
         if (knowledgeCollectionId) {
           if (!collections.has(knowledgeCollectionId)) {
             collections.set(
@@ -322,6 +329,54 @@ export const listThreads = query({
   },
 });
 
+export const renameThread = mutation({
+  args: { threadId: v.id("chatThreads"), title: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { threadId, title: rawTitle }) => {
+    const thread = await ownedThread(ctx, threadId);
+    if (!thread) throw new ConvexError("Conversation not found.");
+    const title = rawTitle.trim();
+    if (!title || title.length > 100) throw new ConvexError("Invalid conversation title.");
+    if (title !== thread.title) await ctx.db.patch("chatThreads", threadId, { title });
+    return null;
+  },
+});
+
+export const deleteThread = mutation({
+  args: { threadId: v.id("chatThreads") },
+  returns: v.null(),
+  handler: async (ctx, { threadId }) => {
+    const thread = await ownedThread(ctx, threadId);
+    if (!thread) throw new ConvexError("Conversation not found.");
+    if (thread.jobId) {
+      const job = await ctx.db.system.get("_scheduled_functions", thread.jobId);
+      if (job?.state.kind === "pending") await ctx.scheduler.cancel(thread.jobId);
+    }
+    await ctx.db.delete("chatThreads", threadId);
+    await ctx.runMutation(components.agent.threads.deleteAllForThreadIdAsync, {
+      threadId: thread.agentThreadId,
+    });
+    await ctx.runMutation(internal.chat.deleteThreadAnswers, { threadId });
+    return null;
+  },
+});
+
+export const deleteThreadAnswers = internalMutation({
+  args: { threadId: v.id("chatThreads") },
+  returns: v.null(),
+  handler: async (ctx, { threadId }) => {
+    const batch = await ctx.db
+      .query("knowledgeAnswers")
+      .withIndex("by_threadId_and_order", (q) => q.eq("threadId", threadId))
+      .take(64);
+    await Promise.all(batch.map(({ _id }) => ctx.db.delete("knowledgeAnswers", _id)));
+    if (batch.length === 64) {
+      await ctx.scheduler.runAfter(0, internal.chat.deleteThreadAnswers, { threadId });
+    }
+    return null;
+  },
+});
+
 export const getThread = query({
   args: { threadId: v.string() },
   returns: v.union(
@@ -330,20 +385,25 @@ export const getThread = query({
       title: v.string(),
       status: threadStatus,
       knowledgeCollection: v.optional(knowledgeCollection),
+      knowledgeMode: v.optional(v.union(v.literal("auto"), v.literal("search"))),
+      knowledgeStartOrder: v.optional(v.number()),
     }),
   ),
   handler: async (ctx, { threadId }) => {
     const thread = await ownedThread(ctx, threadId);
     if (!thread) return null;
-    if (!thread.knowledgeCollectionId)
+    if (!thread.knowledgeCollectionId && !thread.knowledgeMode)
       return { title: thread.title, status: await generationState(ctx, thread) };
     const access = await knowledgeThreadAccess(ctx, thread);
     if (!access) return null;
-    const { _id, name } = access.collection;
     return {
       title: thread.title,
       status: await generationState(ctx, thread),
-      knowledgeCollection: { _id, name },
+      knowledgeCollection: access.collection
+        ? { _id: access.collection._id, name: access.collection.name }
+        : undefined,
+      knowledgeMode: thread.knowledgeMode,
+      knowledgeStartOrder: thread.knowledgeStartOrder,
     };
   },
 });
@@ -364,7 +424,7 @@ export const listMessages = query({
         : { kind: "list" as const, messages: [] };
     if (!thread) return { page: [], isDone: true, continueCursor: "", streams: emptyStreams };
     const request = { ...args, threadId: thread.agentThreadId };
-    if (thread.knowledgeCollectionId) {
+    if (thread.knowledgeCollectionId || thread.knowledgeMode) {
       const access = await knowledgeThreadAccess(ctx, thread);
       if (!access) return { page: [], isDone: true, continueCursor: "", streams: emptyStreams };
       const result = await listUIMessages(ctx, components.agent, request);
@@ -379,6 +439,8 @@ export const listMessages = query({
       };
       const visible = await Promise.all(
         result.page.map(async (message) => {
+          if (thread.knowledgeStartOrder !== undefined && message.order < thread.knowledgeStartOrder)
+            return true;
           if (message.status !== "success" || !message.parts.every((part) => part.type === "text"))
             return false;
           if (message.role === "user") return true;
@@ -389,7 +451,7 @@ export const listMessages = query({
             answer.outcome !== "failed" &&
             (await readContextVersions(
               answer.contextVersionIds,
-              access.collection._id,
+              access.collection?._id,
               readVersion,
             )) !== null
           );
@@ -417,14 +479,14 @@ export const knowledgeSources = query({
   handler: async (ctx, { threadId, order }) => {
     if (!Number.isSafeInteger(order) || order < 0) return null;
     const thread = await ownedThread(ctx, threadId);
-    const access = thread?.knowledgeCollectionId && (await knowledgeThreadAccess(ctx, thread));
+    const access = thread && (await knowledgeThreadAccess(ctx, thread));
     if (!thread || !access) return null;
     const answer = await answerAt(ctx, thread._id, order);
     if (!answer || (answer.outcome === "grounded") !== answer.citationChunkIds.length > 0)
       return null;
     const versions = await readContextVersions(
       answer.contextVersionIds,
-      access.collection._id,
+      access.collection?._id,
       (id) => readableVersion(ctx, access.user, id),
     );
     if (!versions) return null;
@@ -437,6 +499,9 @@ export const send = mutation({
   args: {
     threadId: v.optional(v.string()),
     knowledgeCollectionId: v.optional(v.id("knowledgeCollections")),
+    knowledgeMode: v.optional(v.union(v.literal("auto"), v.literal("search"))),
+    searchEnabled: v.optional(v.boolean()),
+    webSearch: v.optional(v.literal(true)),
     prompt: v.string(),
     attachmentIds: v.optional(v.array(v.id("userFiles"))),
     ...chatModelSettings.fields,
@@ -447,6 +512,9 @@ export const send = mutation({
     {
       threadId: requestedThreadId,
       knowledgeCollectionId,
+      knowledgeMode: requestedMode,
+      searchEnabled,
+      webSearch,
       prompt: rawPrompt,
       attachmentIds = [],
       ...settings
@@ -474,17 +542,30 @@ export const send = mutation({
       throw new ConvexError("A conversation's knowledge scope cannot change.");
     }
     const collectionId = existing ? existing.knowledgeCollectionId : knowledgeCollectionId;
-    if (collectionId) {
+    const unpinning = !!(existing && collectionId && searchEnabled);
+    const promoting = !!(existing && !collectionId && !existing.knowledgeMode && searchEnabled);
+    const knowledgeMode = existing
+      ? existing.knowledgeMode ?? (promoting || unpinning ? "auto" : undefined)
+      : requestedMode ?? (searchEnabled && !collectionId ? "auto" : undefined);
+    const skipKnowledge = searchEnabled === false;
+    if ((requestedMode && (existing || collectionId)))
+      throw new ConvexError("A conversation's knowledge scope cannot change.");
+    if (webSearch && (collectionId || knowledgeMode || attachmentIds.length)) {
+      throw new ConvexError("Web search cannot be combined with company knowledge or attachments.");
+    }
+    if (knowledgeMode && !(await ctx.db.get("users", currentUser))?.knowledgeRole)
+      throw new ConvexError("Knowledge conversation not available.");
+    if (collectionId || knowledgeMode) {
       if (!prompt || attachmentIds.length)
         throw new ConvexError(
           "Knowledge chat requires a question and does not support private attachments.",
         );
       const access = existing
-        ? await knowledgeThreadAccess(ctx, existing)
-        : await readableCollection(ctx, await ctx.db.get("users", currentUser), collectionId);
+        ? promoting || await knowledgeThreadAccess(ctx, existing)
+        : !collectionId || await readableCollection(ctx, await ctx.db.get("users", currentUser), collectionId);
       if (!access) throw new ConvexError("Knowledge conversation not available.");
     }
-    if (!collectionId || configuredKnowledgeStatus() === "ready")
+    if (skipKnowledge || (!collectionId && !knowledgeMode) || configuredKnowledgeStatus() === "ready")
       await requireAvailableModel(ctx, settings);
     else if (!isAllowedChatModel(settings.model))
       throw new ConvexError("Select an available GPT-6 model.");
@@ -522,6 +603,7 @@ export const send = mutation({
         title,
         updatedAt: Date.now(),
         ...(collectionId ? { knowledgeCollectionId: collectionId } : {}),
+        ...(knowledgeMode ? { knowledgeMode } : {}),
       });
     }
 
@@ -541,12 +623,19 @@ export const send = mutation({
         ],
       },
     });
+    if (collectionId || knowledgeMode)
+      await ctx.db.patch("chatThreads", threadId, {
+        skipKnowledge: searchEnabled === undefined ? undefined : skipKnowledge,
+        ...(promoting ? { knowledgeMode, knowledgeStartOrder: message.order } : {}),
+        ...(unpinning ? { knowledgeMode: "auto" as const, knowledgeCollectionId: undefined } : {}),
+        previousPrompt: existing?.lastPrompt,
+      });
     await queueReply(
       ctx,
       threadId,
-      { messageId, order: message.order },
+      { messageId, order: message.order, webSearch },
       settings,
-      collectionId !== undefined,
+      !!(collectionId || knowledgeMode),
     );
     return threadId;
   },
@@ -558,12 +647,13 @@ export const retry = mutation({
   handler: async (ctx, { threadId, ...settings }) => {
     const thread = await ownedThread(ctx, threadId);
     if (!thread?.lastPrompt) throw new ConvexError("Conversation not found.");
-    if (thread.knowledgeCollectionId && !(await knowledgeThreadAccess(ctx, thread))) {
+    if ((thread.knowledgeCollectionId || thread.knowledgeMode) && !(await knowledgeThreadAccess(ctx, thread))) {
       throw new ConvexError("Conversation not found.");
     }
     const status = await generationState(ctx, thread);
     if (status === "failed" || status === "unconfigured" || status === "stopped") {
-      if (!thread.knowledgeCollectionId || configuredKnowledgeStatus() === "ready")
+      if (thread.skipKnowledge || (!thread.knowledgeCollectionId && !thread.knowledgeMode) ||
+          configuredKnowledgeStatus() === "ready")
         await requireAvailableModel(ctx, settings);
       else if (!isAllowedChatModel(settings.model))
         throw new ConvexError("Select an available GPT-6 model.");
@@ -572,7 +662,7 @@ export const retry = mutation({
         thread._id,
         thread.lastPrompt,
         settings,
-        thread.knowledgeCollectionId !== undefined,
+        !!(thread.knowledgeCollectionId || thread.knowledgeMode),
       );
     }
     return null;
@@ -584,7 +674,7 @@ export const stop = mutation({
   returns: v.null(),
   handler: async (ctx, { threadId }) => {
     const thread = await ownedThread(ctx, threadId);
-    if (!thread || (thread.knowledgeCollectionId && !(await knowledgeThreadAccess(ctx, thread)))) {
+    if (!thread || ((thread.knowledgeCollectionId || thread.knowledgeMode) && !(await knowledgeThreadAccess(ctx, thread)))) {
       throw new ConvexError("Conversation not found.");
     }
     if (!thread.jobId || !thread.lastPrompt || thread.stopping) return null;
@@ -594,7 +684,7 @@ export const stop = mutation({
       await ctx.db.patch("chatThreads", thread._id, { jobId: undefined, outcome: "stopped" });
     } else if (job?.state.kind === "inProgress") {
       await ctx.db.patch("chatThreads", thread._id, { stopping: true });
-      if (!thread.knowledgeCollectionId) {
+      if (!thread.knowledgeCollectionId && !thread.knowledgeMode) {
         await abortStream(ctx, components.agent, {
           threadId: thread.agentThreadId,
           order: thread.lastPrompt.order,
@@ -613,7 +703,10 @@ export const generation = internalQuery({
     v.string(),
     v.object({
       userId: v.id("users"),
-      collectionId: v.id("knowledgeCollections"),
+      collectionId: v.optional(v.id("knowledgeCollections")),
+      mode: v.optional(v.union(v.literal("auto"), v.literal("search"))),
+      previousQuestion: v.optional(v.string()),
+      skipKnowledge: v.optional(v.boolean()),
       question: v.string(),
     }),
   ),
@@ -624,13 +717,19 @@ export const generation = internalQuery({
     const thread = await ctx.db.get("chatThreads", threadId);
     if (!thread?.jobId || thread.stopping || thread.lastPrompt?.messageId !== promptMessageId)
       return null;
-    if (!thread.knowledgeCollectionId) return thread.agentThreadId;
+    if (!thread.knowledgeCollectionId && !thread.knowledgeMode) return thread.agentThreadId;
     const access = await activeKnowledgeSlot(ctx, thread, promptMessageId);
     if (!access) return null;
     const question = await knowledgeQuestion(ctx, thread, promptMessageId);
-    return question
-      ? { userId: access.user._id, collectionId: access.collection._id, question }
+    if (!question) return null;
+    const previous = thread.previousPrompt;
+    const previousQuestion = previous
+      ? await knowledgeQuestion(ctx, thread, previous.messageId, previous.order)
       : null;
+    return { userId: access.user._id, collectionId: access.collection?._id,
+      mode: thread.skipKnowledge === false ? "auto" : thread.knowledgeMode,
+      question, previousQuestion: previousQuestion ?? undefined,
+      skipKnowledge: thread.skipKnowledge };
   },
 });
 
@@ -642,7 +741,7 @@ export const canGenerateKnowledgeAnswer = internalQuery({
     const access = thread && (await activeKnowledgeSlot(ctx, thread, promptMessageId));
     if (!thread || !access || !(await knowledgeQuestion(ctx, thread, promptMessageId)))
       return false;
-    const versions = await readContextVersions(contextVersionIds, access.collection._id, (id) =>
+    const versions = await readContextVersions(contextVersionIds, access.collection?._id, (id) =>
       readableVersion(ctx, access.user, id),
     );
     return (
@@ -678,7 +777,7 @@ export const publishKnowledgeAnswer = internalMutation({
     if (!question) return false;
     const previous = await answerAt(ctx, threadId, order);
     if (previous && previous.outcome !== "failed") return false;
-    const versions = await readContextVersions(contextVersionIds, access.collection._id, (id) =>
+    const versions = await readContextVersions(contextVersionIds, access.collection?._id, (id) =>
       readableVersion(ctx, access.user, id),
     );
     if (!versions) return false;
@@ -693,6 +792,8 @@ export const publishKnowledgeAnswer = internalMutation({
         return false;
     } else if (
       citationChunkIds.length ||
+      (outcome === "general" && ((thread.skipKnowledge === undefined && thread.knowledgeMode !== "auto") || versions.size ||
+        !text.trim() || text.length > MAX_KNOWLEDGE_ANSWER_LENGTH)) ||
       (outcome === "no_evidence" && text !== noKnowledgeEvidence(question)) ||
       (outcome === "failed" && text)
     )

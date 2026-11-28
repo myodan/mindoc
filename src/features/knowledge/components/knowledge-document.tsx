@@ -24,7 +24,7 @@ type Detail = NonNullable<FunctionReturnType<typeof api.knowledgeSearch.detail>>
 type Chunk = Detail["chunks"][number];
 type Section = { page?: number; title?: string; chunks: [Chunk, ...Array<Chunk>] };
 
-const formatLabels = { pdf: "PDF", docx: "DOCX", markdown: "Markdown" };
+const formatLabels = { pdf: "PDF", docx: "DOCX", hwp: "HWP", markdown: "Markdown" };
 
 function groupSections(chunks: Detail["chunks"]) {
   const sections: Array<Section> = [];

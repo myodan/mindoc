@@ -2,7 +2,7 @@ import { useUIMessages } from "@convex-dev/agent/react";
 import type { UIMessage } from "@convex-dev/agent/react";
 import { Markdown } from "@tanstack/markdown/react";
 import type { MarkdownComponents } from "@tanstack/markdown/react";
-import { Link, getRouteApi, useRouter } from "@tanstack/react-router";
+import { ClientOnly, Link, getRouteApi, useRouter } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
 import {
@@ -12,15 +12,15 @@ import {
   CircleAlert,
   Copy,
   FileText,
+  Globe,
   Sparkles,
   Square,
   X,
 } from "lucide-react";
-import { isValidElement, memo, useCallback, useEffect, useId, useRef, useState } from "react";
+import { Suspense, isValidElement, lazy, memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ComponentProps } from "react";
 
 import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
-import { Badge } from "~/components/ui/badge";
 import { Bubble, BubbleContent } from "~/components/ui/bubble";
 import { Button } from "~/components/ui/button";
 import {
@@ -60,22 +60,13 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "~/components/ui/message-scroller";
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "~/components/ui/select";
 import { Separator } from "~/components/ui/separator";
 import { Spinner } from "~/components/ui/spinner";
-import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { chatHighlightCss, chatHighlighter } from "~/features/chat/lib/chat-highlight.js";
 
 import { api } from "../../../../convex/_generated/api.js";
-import type { Id } from "../../../../convex/_generated/dataModel.js";
 import { attachmentIdFromUrl } from "../../../../convex/attachmentConfig.js";
+import { chatCardToolName, readChatCardSurface } from "../../../../convex/chatA2ui.js";
 import { MAX_PROMPT_LENGTH } from "../../../../convex/chatConfig.js";
 import type { ReasoningEffort } from "../../../../convex/chatConfig.js";
 import type { OpenAIModelList } from "../../../../convex/chatGeneration.js";
@@ -86,6 +77,8 @@ import type { KnowledgeSourceSelection } from "./chat-knowledge-sources.js";
 import * as m from "../../../paraglide/messages.js";
 import { FileDownloadButton } from "../../files/components/user-files.js";
 import type { FileChoice } from "../../files/components/user-files.js";
+
+const ChatCardSurface = lazy(() => import("./chat-card-surface.js"));
 
 const effortLabels: Record<ReasoningEffort, () => string> = {
   none: m.summer_thimble_harbor,
@@ -157,7 +150,6 @@ const knowledgeMarkdownComponents = {
   img: () => null,
 } satisfies MarkdownComponents;
 
-type ChatMode = "general" | "knowledge";
 
 const ChatMessage = memo(function ChatMessage({
   message,
@@ -214,7 +206,15 @@ const ChatMessage = memo(function ChatMessage({
     );
   }
 
-  if (!text) return null;
+  const card = knowledgeThreadId || message.role !== "assistant"
+    ? undefined
+    : readChatCardSurface(message.parts.flatMap((part) =>
+      part.type === `tool-${chatCardToolName}` &&
+        part.state === "output-available" && !part.preliminary
+        ? [part.output]
+        : [],
+    )[0]);
+  if (!text && !card) return null;
   if (knowledgeThreadId && !sources) {
     return reference !== "skip" && sources === undefined ? (
       <p role="status" className="text-muted-foreground text-xs">
@@ -223,22 +223,72 @@ const ChatMessage = memo(function ChatMessage({
     ) : null;
   }
 
+  let webSources: Map<string, string> | undefined;
+  function addWebSource(rawUrl: string, title?: string) {
+    try {
+      const url = new URL(rawUrl);
+      if ((url.protocol !== "https:" && url.protocol !== "http:") ||
+        url.username || url.password) return;
+      webSources ??= new Map();
+      if (!webSources.has(url.href)) webSources.set(url.href, title?.trim() || url.hostname);
+    } catch {
+      // An invalid provider URL must not become a link.
+    }
+  }
+  if (!knowledgeThreadId) {
+    for (const part of message.parts) {
+      if (part.type !== "text") continue;
+      for (const { source } of part.citations ?? []) {
+        if (source.sourceType === "url") addWebSource(source.url, source.title);
+      }
+    }
+    if (!webSources) {
+      for (const part of message.parts) {
+        if (part.type === "source-url") addWebSource(part.url, part.title);
+      }
+    }
+  }
+
   return (
     <Message role="article" aria-label="Mindoc">
       <MessageContent>
         <MessageHeader>Mindoc</MessageHeader>
-        <Bubble variant="ghost" className="w-full">
-          <BubbleContent className="chat-markdown w-full [overflow-wrap:anywhere]">
-            <Markdown
-              components={knowledgeThreadId ? knowledgeMarkdownComponents : markdownComponents}
-              urlTransform={(_url, kind, safeUrl) =>
-                knowledgeThreadId || kind === "image" ? null : safeUrl
-              }
-            >
-              {text}
-            </Markdown>
-          </BubbleContent>
-        </Bubble>
+        {text && (
+          <Bubble variant="ghost" className="w-full">
+            <BubbleContent className="chat-markdown w-full [overflow-wrap:anywhere]">
+              <Markdown
+                components={knowledgeThreadId ? knowledgeMarkdownComponents : markdownComponents}
+                urlTransform={(_url, kind, safeUrl) =>
+                  knowledgeThreadId || kind === "image" ? null : safeUrl
+                }
+              >
+                {text}
+              </Markdown>
+            </BubbleContent>
+          </Bubble>
+        )}
+        {card && (
+          <ClientOnly>
+            <Suspense fallback={null}>
+              <ChatCardSurface message={card} />
+            </Suspense>
+          </ClientOnly>
+        )}
+        {webSources && (
+          <section aria-label={m.slate_iris_kite()} className="flex flex-col gap-1">
+            <p className="text-muted-foreground text-xs font-medium">{m.slate_iris_kite()}</p>
+            <ul className="flex flex-wrap gap-2">
+              {Array.from(webSources, ([url, title]) => (
+                <li key={url} className="min-w-0 max-w-full">
+                  <a href={url} target="_blank" rel="noopener noreferrer"
+                    className="block truncate text-sm underline underline-offset-4" title={title}>
+                    {title}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <MessageFooter className="flex-wrap gap-2">
           {sources && (
             <ChatKnowledgeSourceButtons
@@ -256,7 +306,15 @@ const ChatMessage = memo(function ChatMessage({
             size="sm"
             onClick={async () => {
               try {
-                await navigator.clipboard.writeText(text);
+                let value = text;
+                if (card) {
+                  const data = card.createSurface.components[0];
+                  const lines = data.items.map(({ label, detail }, index) =>
+                    `${data.layout === "steps" ? `${index + 1}.` : "-"} ${label}: ${detail}`,
+                  );
+                  value = [text, data.title, lines.join("\n")].filter(Boolean).join("\n\n");
+                }
+                await navigator.clipboard.writeText(value);
                 setCopyStatus("success");
               } catch {
                 setCopyStatus("error");
@@ -352,7 +410,8 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
   const router = useRouter();
   const thread = useQuery(api.chat.getThread, threadId ? { threadId } : "skip");
   const threadCollection = thread?.knowledgeCollection;
-  const access = useQuery(api.knowledgeAccess.access, !threadId || threadCollection ? {} : "skip");
+  const scopedThread = !!(threadCollection || thread?.knowledgeMode);
+  const access = useQuery(api.knowledgeAccess.access);
   const approved = !!access?.role;
   const collections = useQuery(api.knowledgeAccess.collections, approved ? {} : "skip");
   const knowledgeModelStatus = useQuery(api.chat.knowledgeModelStatus, approved ? {} : "skip");
@@ -366,7 +425,7 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
   const transcript = useUIMessages(
     api.chat.listMessages,
     threadId && thread && !checkingScope && !unavailable ? { threadId } : "skip",
-    { initialNumItems: 20, stream: !threadCollection },
+    { initialNumItems: 20, stream: !scopedThread },
   );
   const send = useMutation(api.chat.send);
   const retry = useMutation(api.chat.retry);
@@ -377,21 +436,15 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
   const [requestError, setRequestError] = useState<string>();
   const composer = useRef<HTMLTextAreaElement>(null);
   const panelId = useId();
-  const [draftMode, setDraftMode] = useState<ChatMode>();
-  const [draftCollectionId, setDraftCollectionId] = useState<Id<"knowledgeCollections">>();
+  const [searchPreference, setSearchPreference] = useState<boolean>();
+  const [webSearch, setWebSearch] = useState(false);
   const [selection, setSelection] = useState<KnowledgeSourceSelection | null>(null);
   const closeSource = useCallback((closed: KnowledgeSourceSelection) => {
     setSelection((current) => (current === closed ? null : current));
   }, []);
-  const newChatCollection = draftCollectionId
-    ? collections?.find(({ _id }) => _id === draftCollectionId)
-    : collections?.[0];
-  const newChatMode =
-    draftMode ?? (newChatCollection && knowledgeModelStatus === "ready" ? "knowledge" : "general");
-  const knowledgeMode = threadId ? !!threadCollection : newChatMode === "knowledge";
-  const knowledgeThreadId =
-    threadCollection && !checkingScope && !unavailable ? threadId : undefined;
-  const collection = threadId ? threadCollection : newChatCollection;
+  const searchAvailable = approved && knowledgeModelStatus === "ready";
+  const knowledgeMode = !webSearch && searchAvailable && (searchPreference ?? true);
+  const knowledgeThreadId = scopedThread && !checkingScope && !unavailable ? threadId : undefined;
   const opening =
     !!threadId &&
     !unavailable &&
@@ -406,8 +459,8 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
     !isLoading &&
     !opening &&
     !unavailable &&
-    (!knowledgeMode || (!!collection && knowledgeModelStatus === "ready"));
-  const showAttachments = !knowledgeMode && (!threadId || (!!thread && !unavailable));
+    (!knowledgeMode || knowledgeModelStatus === "ready");
+  const showAttachments = !webSearch && !knowledgeMode && !scopedThread && (!threadId || (!!thread && !unavailable));
   const hasMessage = !!draft.trim() || (showAttachments && attached.length > 0);
   const title =
     thread && !checkingScope && !unavailable
@@ -422,19 +475,15 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
       : null;
   if (selection && !activeSelection) setSelection(null);
 
-  const knowledgeNotice = !knowledgeMode
+  const knowledgeNotice = !scopedThread && searchPreference !== true
     ? null
-    : !approved
+    : !approved || knowledgeModelStatus === "disabled"
       ? m.early_swan_glade()
-      : knowledgeModelStatus === "disabled"
-        ? m.rosy_jasper_daisy()
-        : knowledgeModelStatus === "unconfigured"
-          ? m.stony_wren_rain()
-          : knowledgeModelStatus === undefined || collections === undefined
-            ? m.kind_trout_lawn()
-            : !collection && collections.length
-              ? m.tame_cherry_dell()
-              : null;
+      : knowledgeModelStatus === "unconfigured"
+        ? m.stony_wren_rain()
+        : knowledgeModelStatus === undefined
+          ? m.kind_trout_lawn()
+          : null;
   const replyError =
     thread?.status === "unconfigured"
       ? knowledgeMode
@@ -460,13 +509,6 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
     }
   }
 
-  function lockDraftScope() {
-    if (threadId) return;
-    if (!draftMode) setDraftMode(newChatMode);
-    if (knowledgeMode && !draftCollectionId && newChatCollection)
-      setDraftCollectionId(newChatCollection._id);
-  }
-
   function attachFile(file: FileChoice) {
     setAttached((files) => (files.some(({ _id }) => _id === file._id) ? files : [...files, file]));
   }
@@ -481,11 +523,13 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
         prompt,
         model,
         reasoningEffort: effort,
-        knowledgeCollectionId: !threadId && knowledgeMode ? collection?._id : undefined,
-        attachmentIds: knowledgeMode ? undefined : attached.map((file) => file._id),
+        searchEnabled: knowledgeMode,
+        webSearch: webSearch ? true : undefined,
+        attachmentIds: showAttachments ? attached.map((file) => file._id) : undefined,
       });
       setDraft("");
       setAttached([]);
+      setWebSearch(false);
       if (!threadId && router.state.location === location)
         await navigate({ search: { thread: id } });
     });
@@ -502,64 +546,6 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
           >
             {title}
           </h1>
-          {!threadId ? (
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <ToggleGroup
-                aria-label={m.fresh_oak_delta()}
-                size="sm"
-                spacing={0}
-                variant="outline"
-                disabled={pending}
-                value={[newChatMode]}
-                onValueChange={([next]) => {
-                  if (next === "general") setDraftMode("general");
-                  if (next === "knowledge" && approved) {
-                    setDraftMode("knowledge");
-                    setDraftCollectionId(newChatCollection?._id ?? collections?.[0]?._id);
-                    setAttached([]);
-                  }
-                }}
-              >
-                <ToggleGroupItem type="button" value="general">
-                  {m.rainy_clover_turn()}
-                </ToggleGroupItem>
-                <ToggleGroupItem type="button" value="knowledge" disabled={!approved}>
-                  {m.cloudy_slate_beech()}
-                </ToggleGroupItem>
-              </ToggleGroup>
-              {knowledgeMode && !!collections?.length && (
-                <Select<Id<"knowledgeCollections">>
-                  items={collections.map(({ _id, name }) => ({ value: _id, label: name }))}
-                  value={newChatCollection?._id ?? null}
-                  disabled={pending}
-                  onValueChange={(id) => {
-                    if (id) setDraftCollectionId(id);
-                  }}
-                >
-                  <SelectTrigger size="sm" aria-label={m.elder_bass_bay()} className="max-w-64">
-                    <SelectValue placeholder={m.dry_quartz_petal()} />
-                  </SelectTrigger>
-                  <SelectContent align="end" alignItemWithTrigger={false}>
-                    <SelectGroup>
-                      {collections.map(({ _id, name }) => (
-                        <SelectItem key={_id} value={_id}>
-                          {name}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              )}
-            </div>
-          ) : thread && !checkingScope && !unavailable ? (
-            <Badge variant="secondary" className="max-w-full" title={threadCollection?.name}>
-              <span className="truncate">
-                {threadCollection
-                  ? m.long_pear_skiff({ name: threadCollection.name })
-                  : m.rainy_clover_turn()}
-              </span>
-            </Badge>
-          ) : null}
         </header>
         <Separator />
 
@@ -601,7 +587,6 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                     variant="outline"
                     className="min-w-0 justify-between"
                     onClick={() => {
-                      lockDraftScope();
                       setDraft(prompt());
                       composer.current?.focus();
                     }}
@@ -645,7 +630,11 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                     >
                       <ChatMessage
                         message={message}
-                        knowledgeThreadId={knowledgeThreadId}
+                        knowledgeThreadId={
+                          message.order < (thread?.knowledgeStartOrder ?? 0)
+                            ? undefined
+                            : knowledgeThreadId
+                        }
                         panelId={panelId}
                         activeChunkId={
                           activeSelection?.messageId === message.id
@@ -726,6 +715,9 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                 {knowledgeNotice}
               </p>
             )}
+            {webSearch && (
+              <p role="status" className="text-muted-foreground text-xs">{m.sweet_maple_stork()}</p>
+            )}
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -783,10 +775,7 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                       placeholder={knowledgeMode ? m.light_cobalt_flame() : m.fair_toucan_roof()}
                       disabled={pending || opening || unavailable}
                       className="max-h-32 min-h-10"
-                      onDraftChange={(value) => {
-                        lockDraftScope();
-                        setDraft(value);
-                      }}
+                      onDraftChange={setDraft}
                       onKeyDown={(event) => {
                         if (
                           event.key === "Enter" &&
@@ -800,17 +789,44 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                     />
                     <InputGroupAddon align="block-end" className="flex-wrap justify-end">
                       {showAttachments && (
-                        <div
-                          className="mr-auto"
-                          onFocusCapture={lockDraftScope}
-                          onPointerDownCapture={lockDraftScope}
-                        >
+                        <div className="mr-auto">
                           <ChatAttachmentPicker
                             attached={attached}
                             disabled={pending || isLoading || opening || unavailable}
                             onAttach={attachFile}
                           />
                         </div>
+                      )}
+                      <InputGroupButton
+                        size="sm"
+                        variant={knowledgeMode ? "default" : "outline"}
+                        aria-label={m.pearl_river_fin()}
+                        aria-pressed={knowledgeMode}
+                        disabled={!searchAvailable || !!attached.length || pending || isLoading || opening}
+                        onClick={() => {
+                          setWebSearch(false);
+                          setSearchPreference(!knowledgeMode);
+                        }}
+                      >
+                        {knowledgeMode
+                          ? m.bright_cedar_lark({ label: m.pearl_river_fin() })
+                          : m.pale_slate_wren({ label: m.pearl_river_fin() })}
+                      </InputGroupButton>
+                      {!scopedThread && (
+                        <InputGroupButton
+                          type="button"
+                          size="sm"
+                          variant={webSearch ? "default" : "outline"}
+                          aria-label={m.glass_fern_otter()}
+                          aria-pressed={webSearch}
+                          disabled={!!attached.length || pending || isLoading || opening || unavailable}
+                          onClick={() => setWebSearch(!webSearch)}
+                        >
+                          <Globe data-icon="inline-start" aria-hidden="true" />
+                          {webSearch
+                            ? m.bright_cedar_lark({ label: m.glass_fern_otter() })
+                            : m.pale_slate_wren({ label: m.glass_fern_otter() })}
+                        </InputGroupButton>
                       )}
                       <DropdownMenu>
                         <DropdownMenuTrigger
@@ -907,6 +923,7 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                           key="stop"
                           variant="secondary"
                           size="icon-sm"
+                          className="size-8"
                           aria-label={m.plush_onyx_quail()}
                           disabled={pending || thread.status === "stopping"}
                           onClick={() => void changeChat(() => stop({ threadId }))}
@@ -919,6 +936,7 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                           type="submit"
                           variant="default"
                           size="icon-sm"
+                          className="size-8"
                           aria-label={m.spry_myrtle_stone()}
                           disabled={!hasMessage || !canSend}
                         >

@@ -7,7 +7,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalQuery, query } from "./_generated/server";
 import type { QueryCtx } from "./_generated/server";
 import { MAX_PROMPT_LENGTH } from "./chatConfig";
-import { readableCollection, readableVersion, viewer } from "./knowledgeAccess";
+import { readableCollection, readableCollections, readableVersion, viewer } from "./knowledgeAccess";
 import schema, { knowledgeChunkContent, knowledgeFormat } from "./schema";
 
 const MAX_PAGE_SIZE = 100;
@@ -383,6 +383,13 @@ export const canRetrieve = internalQuery({
     (await retrievalCollection(ctx, userId, collectionId)) !== null,
 });
 
+export const retrievalCollections = internalQuery({
+  args: { userId: v.id("users") },
+  returns: v.array(v.id("knowledgeCollections")),
+  handler: async (ctx, { userId }) =>
+    (await readableCollections(ctx, await ctx.db.get("users", userId))).map(({ _id }) => _id),
+});
+
 export const lexical = internalQuery({
   args: { ...scope, question: v.string() },
   returns: v.union(v.null(), v.array(v.id("knowledgeChunks"))),
@@ -422,5 +429,31 @@ export const hydrate = internalQuery({
       }),
     );
     return rows.filter((row) => row !== null);
+  },
+});
+
+export const hydrateAcrossCollections = internalQuery({
+  args: { userId: v.id("users"), chunkIds: v.array(v.id("knowledgeChunks")) },
+  returns: v.array(evidence),
+  handler: async (ctx, { userId, chunkIds }): Promise<Array<KnowledgeEvidence>> => {
+    const ids = [...new Set(chunkIds.slice(0, MAX_HYDRATE_CANDIDATES))];
+    const chunks = await Promise.all(ids.map((id) => ctx.db.get("knowledgeChunks", id)));
+    const byCollection = new Map<Id<"knowledgeCollections">, Array<Id<"knowledgeChunks">>>();
+    for (const chunk of chunks) {
+      if (!chunk?.active) continue;
+      const bucket = byCollection.get(chunk.collectionId);
+      if (bucket) bucket.push(chunk._id);
+      else byCollection.set(chunk.collectionId, [chunk._id]);
+    }
+    const groups: Array<Array<KnowledgeEvidence>> = await Promise.all(
+      [...byCollection].map(([collectionId, chunkIds]) =>
+        ctx.runQuery(internal.knowledgeSearch.hydrate, { userId, collectionId, chunkIds }),
+      ),
+    );
+    const byId = new Map(groups.flat().map((hit) => [hit.chunkId, hit]));
+    return ids.flatMap((id) => {
+      const hit = byId.get(id);
+      return hit ? [hit] : [];
+    });
   },
 });

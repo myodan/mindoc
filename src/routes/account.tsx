@@ -1,19 +1,18 @@
 import { DEFAULT_MIN_PASSWORD_LENGTH } from "@convex-dev/auth/methods/username-password";
 import { revalidateLogic, useForm } from "@tanstack/react-form";
-import { Link, createFileRoute } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowLeft, CircleAlert } from "lucide-react";
+import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { z } from "zod";
 
 import { Alert, AlertDescription } from "~/components/ui/alert";
-import { Button, buttonVariants } from "~/components/ui/button";
+import { Button } from "~/components/ui/button";
 import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from "~/components/ui/card";
@@ -69,11 +68,6 @@ function AccountPage() {
             </div>
           )}
         </CardContent>
-        <CardFooter>
-          <Link to="/" className={buttonVariants({ variant: "outline" })}>
-            <ArrowLeft data-icon="inline-start" /> {m.amber_otter_leaf()}
-          </Link>
-        </CardFooter>
       </Card>
     </main>
   );

@@ -193,11 +193,7 @@ export const access = query({
   },
 });
 
-export const collections = query({
-  args: {},
-  returns: v.array(collectionRow),
-  handler: async (ctx) => {
-    const user = await viewer(ctx);
+export async function readableCollections(ctx: Reader, user: Doc<"users"> | null) {
     if (!user?.knowledgeRole) return [];
     const rows = await catalog(ctx);
     if (user.knowledgeRole === "admin") return rows.map(({ _id, name }) => ({ _id, name }));
@@ -215,7 +211,12 @@ export const collections = query({
         ? [{ _id: row._id, name: row.name }]
         : [];
     });
-  },
+}
+
+export const collections = query({
+  args: {},
+  returns: v.array(collectionRow),
+  handler: async (ctx) => readableCollections(ctx, await viewer(ctx)),
 });
 
 export const collectionPolicies = query({

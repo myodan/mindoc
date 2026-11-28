@@ -7,7 +7,6 @@ import { v } from "convex/values";
 
 const app = defineApp({
   env: {
-    KNOWLEDGE_MODEL_ENABLED: v.optional(v.string()),
     OPENAI_API_KEY: v.optional(v.string()),
     OPENAI_BASE_URL: v.optional(v.string()),
   },

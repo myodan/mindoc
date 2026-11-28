@@ -1,3 +1,10 @@
+# A2UI 0.16 uses Zod 3 internally; Mindoc and the AI SDK also use Zod 4.
+packageExtensions:
+  "@a2ui/react@0.16.1":
+    dependencies:
+      zod: "3.25.76"
+overrides:
+  "@a2ui/react@0.16.1>zod:peer": "-"
 allowBuilds:
   esbuild: true
 permissions:

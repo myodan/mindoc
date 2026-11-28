@@ -4,7 +4,7 @@ import { ConvexError, v } from "convex/values";
 
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { env, internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { MAX_FILE_BYTES } from "./attachmentConfig";
 import { readableCollection, requireAdmin, writeKnowledgeAudit } from "./knowledgeAccess";
@@ -63,7 +63,7 @@ function checkedFile(value: string) {
   ) {
     throw new ConvexError("Invalid filename.");
   }
-  const extension = /^.+\.(pdf|docx|md|markdown)$/iu.exec(filename)?.[1]?.toLowerCase();
+  const extension = /^.+\.(pdf|docx|hwp|md|markdown)$/iu.exec(filename)?.[1]?.toLowerCase();
   switch (extension) {
     case "pdf":
       return { filename, format: "pdf", mediaType: "application/pdf" } as const;
@@ -73,11 +73,13 @@ function checkedFile(value: string) {
         format: "docx",
         mediaType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       } as const;
+    case "hwp":
+      return { filename, format: "hwp", mediaType: "application/x-hwp" } as const;
     case "md":
     case "markdown":
       return { filename, format: "markdown", mediaType: "text/markdown" } as const;
     default:
-      throw new ConvexError("Upload a PDF, DOCX, or Markdown file.");
+      throw new ConvexError("Upload a PDF, DOCX, HWP, or Markdown file.");
   }
 }
 
@@ -399,7 +401,6 @@ export const withdraw = mutation({
 export const metrics = query({
   args: {},
   returns: v.object({
-    modelEnabled: v.boolean(),
     sampleSize: v.number(),
     grounded: v.number(),
     noEvidence: v.number(),
@@ -420,20 +421,22 @@ export const metrics = query({
     let grounded = 0;
     let noEvidence = 0;
     let failed = 0;
+    let sampleSize = 0;
     let duration = 0;
     for (const answer of answers) {
+      if (answer.outcome === "general") continue;
+      sampleSize += 1;
       if (answer.outcome === "grounded") grounded += 1;
       else if (answer.outcome === "no_evidence") noEvidence += 1;
       else failed += 1;
       duration += answer.durationMs;
     }
     return {
-      modelEnabled: env.KNOWLEDGE_MODEL_ENABLED === "true" && Boolean(env.OPENAI_API_KEY?.trim()),
-      sampleSize: answers.length,
+      sampleSize,
       grounded,
       noEvidence,
       failed,
-      meanDurationMs: answers.length ? duration / answers.length : null,
+      meanDurationMs: sampleSize ? duration / sampleSize : null,
       events: audit.map(
         ({ _id, kind, at, actorId, subjectId, groupId, collectionId, documentId }) => ({
           _id,

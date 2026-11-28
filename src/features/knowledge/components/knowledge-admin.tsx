@@ -1,6 +1,7 @@
+import { createColumnHelper } from "@tanstack/react-table";
 import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { useId, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 import type { SubmitEvent } from "react";
 
 import { Alert, AlertDescription } from "~/components/ui/alert";
@@ -26,20 +27,28 @@ import {
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
+import {
+  Combobox,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxList,
+} from "~/components/ui/combobox";
 import { Spinner } from "~/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
 import { api } from "../../../../convex/_generated/api.js";
 import type { Doc, Id } from "../../../../convex/_generated/dataModel.js";
 import { CollectionSettings, GroupSettings, StaffSettings } from "./knowledge-admin-access.js";
+import { ManagementTable, managementTableFeatures } from "./knowledge-management-table.js";
 import * as m from "../../../paraglide/messages.js";
 import { getLocale } from "../../../paraglide/runtime.js";
 import { fileErrorMessage, formatFileSize } from "~/features/files/components/user-files";
 
 const pageSize = 20;
 const maxFileBytes = 5 * 1024 * 1024;
-const supportedExtension = /\.(?:pdf|docx|md|markdown)$/i;
+const supportedExtension = /\.(?:pdf|docx|hwp|md|markdown)$/i;
 const versionStatus = {
   queued: m.hushed_kale_cobra,
   processing: m.crisp_taro_mink,
@@ -84,16 +93,6 @@ function Management({ userId }: { userId: Id<"users"> }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <Alert>
-        <AlertDescription>
-          {metrics === undefined
-            ? m.soft_juniper_fox()
-            : metrics.modelEnabled
-              ? m.faint_sesame_moth()
-              : m.round_mustard_owl()}{" "}
-          {m.sandy_holly_crow()}
-        </AlertDescription>
-      </Alert>
       <Tabs defaultValue="documents">
         <TabsList
           aria-label={m.calm_mulberry_deer()}
@@ -113,18 +112,26 @@ function Management({ userId }: { userId: Id<"users"> }) {
               <>
                 <Field>
                   <FieldLabel htmlFor={collectionLabel}>{m.bright_bamboo_parrot()}</FieldLabel>
-                  <Select value={collection._id} onValueChange={(value) => setSelection(value ?? undefined)}>
-                    <SelectTrigger id={collectionLabel} className="w-full">
-                      <SelectValue>{collection.name}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent alignItemWithTrigger={false}>
-                      <SelectGroup>
-                        {collections.map(({ _id, name }) => (
-                          <SelectItem key={_id} value={_id}>{name}</SelectItem>
-                        ))}
-                      </SelectGroup>
-                    </SelectContent>
-                  </Select>
+                  <Combobox
+                    items={collections}
+                    value={collection}
+                    itemToStringLabel={(item) => item.name}
+                    itemToStringValue={(item) => item._id}
+                    isItemEqualToValue={(item, value) => item._id === value._id}
+                    onValueChange={(item) => {
+                      if (item) setSelection(item._id);
+                    }}
+                  >
+                    <ComboboxInput id={collectionLabel} className="w-full" />
+                    <ComboboxContent>
+                      <ComboboxEmpty>{m.frosty_sienna_finch()}</ComboboxEmpty>
+                      <ComboboxList>
+                        {(item: (typeof collections)[number]) => (
+                          <ComboboxItem key={item._id} value={item}>{item.name}</ComboboxItem>
+                        )}
+                      </ComboboxList>
+                    </ComboboxContent>
+                  </Combobox>
                 </Field>
                 <Documents key={collection._id} collectionId={collection._id} />
               </>
@@ -227,7 +234,7 @@ function RegisterFiles({
             type="file"
             multiple={!document}
             disabled={busy}
-            accept=".pdf,.docx,.md,.markdown"
+            accept=".pdf,.docx,.hwp,.md,.markdown"
             onChange={(event) => {
               setUploads(
                 Array.from(event.currentTarget.files ?? [], (file) => ({
@@ -274,6 +281,9 @@ function RegisterFiles({
   );
 }
 
+type ManagedDocument = FunctionReturnType<typeof api.knowledgeDocuments.managedDocuments>["page"][number];
+const documentColumn = createColumnHelper<typeof managementTableFeatures, ManagedDocument>();
+
 function Documents({ collectionId }: { collectionId: Id<"knowledgeCollections"> }) {
   const documents = usePaginatedQuery(
     api.knowledgeDocuments.managedDocuments,
@@ -291,7 +301,7 @@ function Documents({ collectionId }: { collectionId: Id<"knowledgeCollections"> 
   }>();
   const [withdrawError, setWithdrawError] = useState<string>();
 
-  async function retryIndex(documentId: Id<"knowledgeDocuments">) {
+  const retryIndex = useCallback(async (documentId: Id<"knowledgeDocuments">) => {
     setRetryError(undefined);
     setBusy(documentId);
     try {
@@ -301,7 +311,7 @@ function Documents({ collectionId }: { collectionId: Id<"knowledgeCollections"> 
     } finally {
       setBusy(undefined);
     }
-  }
+  }, [retry]);
 
   async function withdrawDocument(document: DocumentRef) {
     setWithdrawError(undefined);
@@ -315,6 +325,87 @@ function Documents({ collectionId }: { collectionId: Id<"knowledgeCollections"> 
       setBusy(undefined);
     }
   }
+
+  const locale = getLocale();
+  const columns = useMemo(() => documentColumn.columns([
+    documentColumn.accessor("title", {
+      header: () => m.slender_ruby_otter(),
+      cell: ({ getValue }) => <span className="font-medium whitespace-normal wrap-break-word">{getValue()}</span>,
+    }),
+    documentColumn.display({
+      id: "file",
+      header: () => m.silver_barley_puffin(),
+      cell: ({ row: { original: { latestVersion } } }) => (
+        <div className="min-w-36 max-w-64 whitespace-normal wrap-break-word">
+          {latestVersion?.filename ?? m.broad_oak_shrew()}
+          {latestVersion?.effectiveDate && (
+            <p className="text-muted-foreground text-xs">
+              {m.proud_oat_ibis({
+                date: new Date(latestVersion.effectiveDate).toLocaleDateString(locale, { timeZone: "UTC" }),
+              })}
+            </p>
+          )}
+        </div>
+      ),
+    }),
+    documentColumn.display({
+      id: "status",
+      header: () => m.calm_hazel_wren(),
+      cell: ({ row: { original: { _id, latestVersion, publishedVersion } } }) => (
+        <div className="flex min-w-36 max-w-72 flex-col items-start gap-2 whitespace-normal">
+          <Badge variant={publishedVersion ? "default" : "outline"}>
+            {publishedVersion
+              ? m.spicy_bean_dingo({ version: publishedVersion.number })
+              : latestVersion ? m.fresh_pepper_orca() : m.lucid_peony_lion()}
+          </Badge>
+          {latestVersion && (
+            <Badge variant={latestVersion.status === "failed" ? "destructive" : "secondary"}>
+              {m.merry_lemon_dodo({
+                version: latestVersion.number,
+                status: versionStatus[latestVersion.status](),
+              })}
+            </Badge>
+          )}
+          {latestVersion?.error && <p className="text-destructive wrap-break-word">{latestVersion.error}</p>}
+          {retryError?.documentId === _id && (
+            <p role="alert" className="text-destructive wrap-break-word">{retryError.message}</p>
+          )}
+        </div>
+      ),
+    }),
+    documentColumn.display({
+      id: "actions",
+      header: () => m.soft_crimson_lark(),
+      cell: ({ row: { original: document } }) => {
+        const { _id, title, latestVersion, publishedVersion } = document;
+        const indexing = latestVersion?.status === "queued" || latestVersion?.status === "processing";
+        const failed = latestVersion?.status === "failed";
+        return (
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" disabled={indexing || !!busy}
+              aria-label={m.shy_fern_whale({ title })} onClick={() => setReplacement(document)}>
+              {m.snug_rye_jay()}
+            </Button>
+            {failed && (
+              <Button type="button" size="sm" variant="outline" disabled={!!busy}
+                aria-label={m.airy_wheat_robin({ title })} onClick={() => void retryIndex(_id)}>
+                {busy === _id && !withdrawal ? m.shady_lotus_ape() : m.sweet_clove_koala()}
+              </Button>
+            )}
+            {(publishedVersion || indexing || failed) && (
+              <Button type="button" size="sm" variant="destructive" disabled={!!busy}
+                aria-label={m.fair_saffron_bear({ title })} onClick={() => {
+                  setWithdrawError(undefined);
+                  setWithdrawal(document);
+                }}>
+                {m.calm_maple_wren()}
+              </Button>
+            )}
+          </div>
+        );
+      },
+    }),
+  ]), [busy, locale, retryError, retryIndex, withdrawal]);
 
   return (
     <>
@@ -335,108 +426,13 @@ function Documents({ collectionId }: { collectionId: Id<"knowledgeCollections"> 
         <CardContent className="flex flex-col gap-4">
           {documents.status === "LoadingFirstPage" ? (
             <p role="status">{m.meek_spruce_vole()}</p>
-          ) : documents.results.length === 0 ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>{m.ripe_lily_carp()}</EmptyTitle>
-              </EmptyHeader>
-            </Empty>
           ) : (
-            <ul className="flex flex-col gap-3">
-              {documents.results.map((document) => {
-                const { _id, title, latestVersion, publishedVersion } = document;
-                const indexing =
-                  latestVersion?.status === "queued" || latestVersion?.status === "processing";
-                return (
-                  <li key={_id} className="flex flex-col gap-2 border p-3">
-                    <h3 className="font-medium break-words">{title}</h3>
-                    <div className="flex flex-wrap gap-2">
-                      <Badge variant={publishedVersion ? "default" : "outline"}>
-                        {publishedVersion
-                          ? m.spicy_bean_dingo({ version: publishedVersion.number })
-                          : latestVersion
-                            ? m.fresh_pepper_orca()
-                            : m.lucid_peony_lion()}
-                      </Badge>
-                      {latestVersion && (
-                        <Badge
-                          variant={latestVersion.status === "failed" ? "destructive" : "secondary"}
-                        >
-                          {m.merry_lemon_dodo({
-                            version: latestVersion.number,
-                            status: versionStatus[latestVersion.status](),
-                          })}
-                        </Badge>
-                      )}
-                    </div>
-                    {latestVersion && (
-                      <p className="text-muted-foreground text-sm break-words">
-                        {latestVersion.filename}
-                        {latestVersion.effectiveDate
-                          ? ` · ${m.proud_oat_ibis({
-                              date: new Date(latestVersion.effectiveDate).toLocaleDateString(
-                                getLocale(),
-                                { timeZone: "UTC" },
-                              ),
-                            })}`
-                          : ""}
-                      </p>
-                    )}
-                    {latestVersion?.error && (
-                      <Alert variant="destructive">
-                        <AlertDescription>{latestVersion.error}</AlertDescription>
-                      </Alert>
-                    )}
-                    {retryError?.documentId === _id && (
-                      <Alert variant="destructive">
-                        <AlertDescription>{retryError.message}</AlertDescription>
-                      </Alert>
-                    )}
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={indexing || !!busy}
-                        aria-label={m.shy_fern_whale({ title })}
-                        onClick={() => setReplacement(document)}
-                      >
-                        {m.snug_rye_jay()}
-                      </Button>
-                      {latestVersion?.status === "failed" && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={!!busy}
-                          aria-label={m.airy_wheat_robin({ title })}
-                          onClick={() => void retryIndex(_id)}
-                        >
-                          {busy === _id && !withdrawal
-                            ? m.shady_lotus_ape()
-                            : m.sweet_clove_koala()}
-                        </Button>
-                      )}
-                      {(publishedVersion || indexing || latestVersion?.status === "failed") && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="destructive"
-                          disabled={!!busy}
-                          aria-label={m.fair_saffron_bear({ title })}
-                          onClick={() => {
-                            setWithdrawError(undefined);
-                            setWithdrawal(document);
-                          }}
-                        >
-                          {m.calm_maple_wren()}
-                        </Button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            <ManagementTable
+              rows={documents.results}
+              columns={columns}
+              label={m.fine_myrtle_pike()}
+              empty={m.ripe_lily_carp()}
+            />
           )}
           {(documents.status === "CanLoadMore" || documents.status === "LoadingMore") && (
             <Button
@@ -520,18 +516,80 @@ const eventNames: Record<Doc<"knowledgeAudit">["kind"], () => string> = {
   index_retried: m.wise_cacao_panda,
 };
 
+type OperationsMetrics = FunctionReturnType<typeof api.knowledgeDocuments.metrics>;
+const auditColumns = createColumnHelper<
+  typeof managementTableFeatures,
+  OperationsMetrics["events"][number]
+>();
+const auditIdentifiers = [
+  ["_id", m.clean_jade_lark],
+  ["actorId", m.cool_ebony_hare],
+  ["subjectId", m.gentle_elm_moose],
+  ["groupId", m.vivid_walnut_pup],
+  ["collectionId", m.rosy_lilac_swan],
+  ["documentId", m.rich_birch_newt],
+] as const;
+
 function Operations({
   metrics,
   collections,
   groups,
 }: {
-  metrics?: FunctionReturnType<typeof api.knowledgeDocuments.metrics>;
+  metrics?: OperationsMetrics;
   collections?: Array<{ _id: Id<"knowledgeCollections">; name: string }>;
   groups?: Array<{ _id: Id<"knowledgeGroups">; name: string }>;
 }) {
+  const locale = getLocale();
+  const columns = useMemo(() => {
+    const collectionNames = new Map(collections?.map(({ _id, name }) => [_id, name] as const));
+    const groupNames = new Map(groups?.map(({ _id, name }) => [_id, name] as const));
+    const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "medium" });
+    return auditColumns.columns([
+      auditColumns.accessor(({ at }) => new Date(at).toISOString(), {
+        id: "time",
+        header: () => m.walnut_sky_tern(),
+        cell: ({ getValue, row }) => (
+          <time className="whitespace-nowrap" dateTime={getValue()}>
+            {dateTime.format(row.original.at)}
+          </time>
+        ),
+      }),
+      auditColumns.accessor(({ kind }) => eventNames[kind](), {
+        id: "event",
+        header: () => m.rose_elm_otter(),
+      }),
+      auditColumns.accessor(
+        ({ collectionId }) => collectionId ? (collectionNames.get(collectionId) ?? collectionId) : "—",
+        { id: "collection", header: () => m.salty_ginger_yak() },
+      ),
+      auditColumns.accessor(
+        ({ groupId }) => groupId ? (groupNames.get(groupId) ?? groupId) : "—",
+        { id: "department", header: () => m.cedar_indigo_wren() },
+      ),
+      auditColumns.display({
+        id: "identifiers",
+        header: () => m.strong_poppy_tiger(),
+        cell: ({ row }) => (
+          <details className="min-w-32">
+            <summary className="cursor-pointer">{m.copper_cloud_finch()}</summary>
+            <dl className="grid gap-1 break-all">
+              {auditIdentifiers.map(([key, label]) => {
+                const value = row.original[key];
+                return value ? (
+                  <div key={key}>
+                    <dt className="font-medium">{label()}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ) : null;
+              })}
+            </dl>
+          </details>
+        ),
+      }),
+    ]);
+  }, [collections, groups, locale]);
+
   if (!metrics) return <p role="status">{m.light_moss_shrimp()}</p>;
-  const collectionNames = new Map(collections?.map(({ _id, name }) => [_id, name] as const));
-  const groupNames = new Map(groups?.map(({ _id, name }) => [_id, name] as const));
   return (
     <div className="flex flex-col gap-4">
       <Card>
@@ -569,79 +627,14 @@ function Operations({
           <CardTitle>{m.neat_almond_pony()}</CardTitle>
           <CardDescription>{m.perky_ash_heron()}</CardDescription>
         </CardHeader>
-        <CardContent>
-          {metrics.events.length === 0 ? (
-            <Empty>
-              <EmptyHeader>
-                <EmptyTitle>{m.quick_pear_vole()}</EmptyTitle>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            <ul className="flex flex-col gap-3">
-              {metrics.events.map(
-                ({ _id, kind, at, actorId, subjectId, groupId, collectionId, documentId }) => (
-                  <li key={_id} className="flex flex-col gap-1 border p-3">
-                    <h3 className="font-medium">{eventNames[kind]()}</h3>
-                    <time
-                      className="text-muted-foreground text-sm"
-                      dateTime={new Date(at).toISOString()}
-                    >
-                      {new Date(at).toLocaleString(getLocale())}
-                    </time>
-                    {collectionId && collectionNames.has(collectionId) && (
-                      <p className="text-sm break-words">
-                        {m.wiry_oregano_dolphin({ name: collectionNames.get(collectionId) ?? "" })}
-                      </p>
-                    )}
-                    {groupId && groupNames.has(groupId) && (
-                      <p className="text-sm break-words">
-                        {m.plump_aloe_magpie({ name: groupNames.get(groupId) ?? "" })}
-                      </p>
-                    )}
-                    <details className="text-sm">
-                      <summary className="cursor-pointer">{m.strong_poppy_tiger()}</summary>
-                      <dl className="grid break-all">
-                        <div>
-                          <dt className="inline font-medium">{m.clean_jade_lark()}</dt>
-                          <dd className="inline">{_id}</dd>
-                        </div>
-                        {actorId && (
-                          <div>
-                            <dt className="inline font-medium">{m.cool_ebony_hare()}</dt>
-                            <dd className="inline">{actorId}</dd>
-                          </div>
-                        )}
-                        {subjectId && (
-                          <div>
-                            <dt className="inline font-medium">{m.gentle_elm_moose()}</dt>
-                            <dd className="inline">{subjectId}</dd>
-                          </div>
-                        )}
-                        {groupId && (
-                          <div>
-                            <dt className="inline font-medium">{m.vivid_walnut_pup()}</dt>
-                            <dd className="inline">{groupId}</dd>
-                          </div>
-                        )}
-                        {collectionId && (
-                          <div>
-                            <dt className="inline font-medium">{m.rosy_lilac_swan()}</dt>
-                            <dd className="inline">{collectionId}</dd>
-                          </div>
-                        )}
-                        {documentId && (
-                          <div>
-                            <dt className="inline font-medium">{m.rich_birch_newt()}</dt>
-                            <dd className="inline">{documentId}</dd>
-                          </div>
-                        )}
-                      </dl>
-                    </details>
-                  </li>
-                ),
-              )}
-            </ul>
-          )}
+        <CardContent className="flex flex-col gap-3">
+          <ManagementTable
+            rows={metrics.events}
+            columns={columns}
+            label={m.neat_almond_pony()}
+            empty={m.quick_pear_vole()}
+            searchLabel={m.silver_iris_puma()}
+          />
         </CardContent>
       </Card>
     </div>

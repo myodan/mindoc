@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   vi.setSystemTime(new Date("2025-02-01T12:00:00Z"));
   vi.stubEnv("CONVEX_CLOUD_URL", cloudUrl);
-  vi.stubEnv("KNOWLEDGE_MODEL_ENABLED", "false");
+  vi.stubEnv("OPENAI_API_KEY", undefined);
 });
 
 afterEach(() => {
@@ -138,8 +138,58 @@ async function setup(testModules = modules) {
   };
 }
 
+test("only the owner can rename or delete a chat, even while generation is queued", async () => {
+  const { t, employee, admin } = await setup();
+  vi.stubEnv("OPENAI_API_KEY", "fixture-key");
+  expect(await employee.query(chat.knowledgeModelStatus, {})).toBe("ready");
+  await t.mutation(internal.chat.saveModelCatalog, {
+    chatModels: [{ id: DEFAULT_CHAT_MODEL, efforts: [] }],
+  });
+  const threadId = await employee.mutation(chat.send, {
+    prompt: "Original title",
+    model: DEFAULT_CHAT_MODEL,
+    searchEnabled: true,
+  });
+  const saved = await t.run((ctx) => ctx.db.get("chatThreads", threadId));
+  if (!saved?.jobId) throw new Error("Expected a queued chat reply.");
+  const agentThreadId = saved.agentThreadId;
+
+  await expect(admin.mutation(chat.renameThread, { threadId, title: "Other title" }))
+    .rejects.toThrow(/not found/i);
+  await expect(admin.mutation(chat.deleteThread, { threadId })).rejects.toThrow(/not found/i);
+  await expect(employee.mutation(chat.renameThread, { threadId, title: "   " }))
+    .rejects.toThrow(/invalid/i);
+  await employee.mutation(chat.renameThread, { threadId, title: "  Renamed chat  " });
+  expect((await employee.query(chat.listThreads, { paginationOpts })).page)
+    .toEqual([{ _id: threadId, title: "Renamed chat" }]);
+  expect(await employee.query(chat.getThread, { threadId })).toMatchObject({ title: "Renamed chat" });
+
+  await employee.mutation(chat.deleteThread, { threadId });
+  expect((await employee.query(chat.listThreads, { paginationOpts })).page).toEqual([]);
+  expect(await employee.query(chat.getThread, { threadId })).toBeNull();
+  expect(await t.run((ctx) => ctx.db.system.get("_scheduled_functions", saved.jobId!)))
+    .toMatchObject({ state: { kind: "canceled" } });
+  expect(await t.query(components.agent.threads.getThread, { threadId: agentThreadId })).toBeNull();
+});
+
+test("web search refuses company knowledge and private attachments", async () => {
+  const { employee, collectionId } = await setup();
+  const prompt = { prompt: "Look up a public source.", model: DEFAULT_CHAT_MODEL, webSearch: true as const };
+  await expect(employee.mutation(chat.send, { ...prompt, searchEnabled: true }))
+    .rejects.toThrow(/cannot be combined/i);
+  await expect(employee.mutation(chat.send, { ...prompt, knowledgeCollectionId: collectionId }))
+    .rejects.toThrow(/cannot be combined/i);
+  const file = await employee.mutation(api.files.upload, {
+    filename: "private.txt",
+    bytes: bytes("Private note"),
+  });
+  await expect(employee.mutation(chat.send, { ...prompt, attachmentIds: [file._id] }))
+    .rejects.toThrow(/cannot be combined/i);
+  expect((await employee.query(chat.listThreads, { paginationOpts })).page).toEqual([]);
+});
+
 test("registered knowledge is discoverable and downloadable only after publication", async () => {
-  const { t, employee, collectionId, otherCollectionId, registerVersion, completeIndex } =
+  const { t, employee, collectionId, otherCollectionId, registerVersion, completeIndex, setMembership } =
     await setup();
   const title = "Incident guide";
   const filename = "incident-guide.md";
@@ -182,6 +232,18 @@ test("registered knowledge is discoverable and downloadable only after publicati
     format: "markdown",
     bytes: version.content,
   });
+  const account = await employee.query(access.access);
+  const detail = await employee.query(search.detail, { documentId });
+  if (!account || !detail?.chunks[0]) throw new Error("Missing searchable fixture.");
+  const scope = { userId: account.userId, chunkIds: [detail.chunks[0]._id] };
+  expect(await t.query(internal.knowledgeSearch.retrievalCollections, { userId: account.userId }))
+    .toEqual([collectionId, otherCollectionId]);
+  expect(await t.query(internal.knowledgeSearch.hydrateAcrossCollections, scope))
+    .toMatchObject([{ documentId, versionId }]);
+  await setMembership(false);
+  expect(await t.query(internal.knowledgeSearch.retrievalCollections, { userId: account.userId }))
+    .toEqual([otherCollectionId]);
+  expect(await t.query(internal.knowledgeSearch.hydrateAcrossCollections, scope)).toEqual([]);
 });
 
 test("replacement retains the live revision through failure and withdrawal rejects stale publication", async () => {
@@ -342,7 +404,6 @@ test.each(generationJobNames)(
     // Drain the already-published index jobs before opting into knowledge generation.
     vi.advanceTimersByTime(1_000);
     await t.finishInProgressScheduledFunctions();
-    vi.stubEnv("KNOWLEDGE_MODEL_ENABLED", "true");
     vi.stubEnv("OPENAI_API_KEY", "fixture-key");
 
     const model = DEFAULT_CHAT_MODEL;

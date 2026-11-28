@@ -7,9 +7,10 @@ import {
   Scripts,
   createRootRouteWithContext,
   useLocation,
+  useRouter,
   useSearch,
 } from "@tanstack/react-router";
-import { AuthLoading, Authenticated, Unauthenticated, usePaginatedQuery, useQuery } from "convex/react";
+import { AuthLoading, Authenticated, Unauthenticated, useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import {
   BookOpen,
   ChevronsUpDown,
@@ -19,16 +20,26 @@ import {
   Languages,
   LogOut,
   Menu,
+  Ellipsis,
   MessageCircle,
   MessagesSquare,
+  Pencil,
   Plus,
   Settings,
+  Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { Alert, AlertDescription } from "~/components/ui/alert";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
 import { Button, buttonVariants } from "~/components/ui/button";
+import {
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "~/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,6 +52,8 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
+import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
+import { Input } from "~/components/ui/input";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import {
   Select,
@@ -62,6 +75,7 @@ import {
 import { Spinner } from "~/components/ui/spinner";
 
 import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
 import { AuthForm } from "../features/auth/components/auth-form.js";
 import { ThemePicker, ThemeProvider } from "~/components/theme-provider";
 import * as m from "../paraglide/messages.js";
@@ -160,7 +174,6 @@ function WorkspaceLayout() {
         </Link>
         <Link
           to="/files"
-          search={{ thread }}
           onClick={close}
           aria-current={pathname === "/files" ? "page" : undefined}
           className={buttonVariants({
@@ -208,27 +221,14 @@ function WorkspaceLayout() {
             <p className="text-muted-foreground text-xs">{m.no_conversations()}</p>
           ) : (
             <ul className="flex flex-col gap-1">
-              {history.results.map((item) => {
-                const active = pathname === "/" && item._id === thread;
-                return (
-                  <li key={item._id} className="min-w-0">
-                    <Link
-                      to="/"
-                      search={{ thread: item._id }}
-                      onClick={close}
-                      aria-current={active ? "page" : undefined}
-                      title={item.title}
-                      className={buttonVariants({
-                        variant: active ? "secondary" : "ghost",
-                        className: "w-full min-w-0 justify-start",
-                      })}
-                    >
-                      <MessageCircle data-icon="inline-start" />
-                      <span className="truncate">{item.title}</span>
-                    </Link>
-                  </li>
-                );
-              })}
+              {history.results.map((item) => (
+                <ChatHistoryItem
+                  key={item._id}
+                  item={item}
+                  active={pathname === "/" && item._id === thread}
+                  onNavigate={close}
+                />
+              ))}
             </ul>
           )}
           {(history.status === "CanLoadMore" || history.status === "LoadingMore") && (
@@ -286,6 +286,143 @@ function WorkspaceLayout() {
         </div>
       </div>
     </div>
+  );
+}
+
+function ChatHistoryItem({ item, active, onNavigate }: {
+  item: { _id: Id<"chatThreads">; title: string };
+  active: boolean;
+  onNavigate: () => void;
+}) {
+  const router = useRouter();
+  const rename = useMutation(api.chat.renameThread);
+  const remove = useMutation(api.chat.deleteThread);
+  const [dialog, setDialog] = useState<"rename" | "delete">();
+  const [title, setTitle] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const trimmedTitle = title.trim();
+  const titleId = useId();
+
+  function show(next: "rename" | "delete") {
+    setTitle(item.title);
+    setFailed(false);
+    setDialog(next);
+  }
+
+  async function submit() {
+    if (!dialog || busy || (dialog === "rename" && !trimmedTitle)) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      if (dialog === "rename") {
+        await rename({ threadId: item._id, title: trimmedTitle });
+      } else {
+        await remove({ threadId: item._id });
+      }
+    } catch {
+      setFailed(true);
+      return;
+    } finally {
+      setBusy(false);
+    }
+    setDialog(undefined);
+    const { pathname, search } = router.state.location;
+    if (dialog === "delete" && pathname === "/" && "thread" in search && search.thread === item._id) {
+      onNavigate();
+      await router.navigate({ to: "/", search: {}, replace: true });
+    }
+  }
+
+  const error = failed && (
+    <Alert variant="destructive" role="alert">
+      <AlertDescription>{m.pine_orbit_badger()}</AlertDescription>
+    </Alert>
+  );
+
+  return (
+    <li className="flex min-w-0 items-center gap-1">
+      <Link
+        to="/"
+        search={{ thread: item._id }}
+        onClick={onNavigate}
+        aria-current={active ? "page" : undefined}
+        title={item.title}
+        className={buttonVariants({
+          variant: active ? "secondary" : "ghost",
+          className: "min-w-0 flex-1 justify-start",
+        })}
+      >
+        <MessageCircle data-icon="inline-start" />
+        <span className="truncate">{item.title}</span>
+      </Link>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          aria-label={m.quiet_river_otter({ title: item.title })}
+          render={<Button variant="ghost" size="icon-sm" className="shrink-0" />}
+        >
+          <Ellipsis />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuGroup>
+            <DropdownMenuItem onClick={() => show("rename")}>
+              <Pencil /> {m.silver_fern_mouse()}
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onClick={() => show("delete")}>
+              <Trash2 /> {m.red_clover_finch()}
+            </DropdownMenuItem>
+          </DropdownMenuGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog open={dialog === "rename"} onOpenChange={(open) => {
+        if (!open && !busy) setDialog(undefined);
+      }}>
+        <DialogContent showCloseButton={false}>
+          <DialogHeader>
+            <DialogTitle>{m.silver_fern_mouse()}</DialogTitle>
+            <DialogDescription>{m.amber_tulip_wren()}</DialogDescription>
+          </DialogHeader>
+          <form className="flex flex-col gap-4" onSubmit={(event) => {
+            event.preventDefault();
+            void submit();
+          }}>
+            <FieldGroup>
+              <Field>
+                <FieldLabel htmlFor={titleId}>{m.tiny_cedar_fox()}</FieldLabel>
+                <Input id={titleId} value={title} onChange={(event) => setTitle(event.target.value)}
+                  maxLength={100} disabled={busy} required />
+              </Field>
+            </FieldGroup>
+            {error}
+            <DialogFooter>
+              <DialogClose render={<Button variant="outline" disabled={busy} />}>
+                {m.still_pearl_cat()}
+              </DialogClose>
+              <Button type="submit" disabled={busy || !trimmedTitle || trimmedTitle === item.title}>
+                {m.green_hazel_lark()}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={dialog === "delete"} onOpenChange={(open) => {
+        if (!open && !busy) setDialog(undefined);
+      }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{m.red_clover_finch()}</AlertDialogTitle>
+            <AlertDialogDescription>{m.deep_maple_owl({ title: item.title })}</AlertDialogDescription>
+          </AlertDialogHeader>
+          {error}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>{m.still_pearl_cat()}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" disabled={busy} onClick={() => void submit()}>
+              {m.red_clover_finch()}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </li>
   );
 }
 

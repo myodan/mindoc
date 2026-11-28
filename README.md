@@ -1,17 +1,29 @@
 # Mindoc
 
-Mindoc separates personal chats and attachments from a shared company knowledge library. The library supports text PDFs, DOCX, and Markdown. Knowledge chats search one collection at a time, cite versioned passages, and do not fall back to a general answer when evidence is missing. Ask follow-up questions with enough context to stand alone: previous knowledge answers are not sent back to the model.
+Mindoc separates personal chats and attachments from a shared company knowledge library. The library supports text PDFs, DOCX, HWP 5.0, and Markdown. Use **Search company knowledge** in the composer to control whether each message can search. When enabled, Mindoc automatically decides whether to search accessible collections. Knowledge answers cite versioned passages and never fall back to guesswork. The previous user question may provide context, but previous knowledge answers are not sent back to the model. Private attachments are available in conversations that have not used knowledge search, with the toggle off.
+
+Use the **…** menu beside a chat in the sidebar to rename it or permanently delete the conversation. Files in **My files** are not deleted with the chat.
+
+In a new chat with **Search company knowledge** off, ask for a step-by-step guide or a card to try A2UI. The model can add a read-only card made from Mindoc's React components. Knowledge answers continue to use the existing text and citations.
+
+Use **Search the web** in a general chat to search public sites with OpenAI Responses and get clickable sources. The toggle applies to one turn; no previous messages, attachments, or company documents are sent to web search. The configured provider must support the Responses `web_search` tool.
+
+The composer labels each search toggle **On** or **Off** and highlights the active one.
 
 ## Enable company knowledge
 
 1. Use an existing Convex deployment for the app; for self-hosted development, `compose.yaml` runs the backend and dashboard. With the project's Convex and Vite environment configured, run `pnpm install` and `pnpm dev`.
 2. Have the first operator create an account and open **Knowledge**. Verify that person's identity separately and get their account ID from the approval screen. From the deployment operator's shell, explicitly select the intended deployment and run `pnpm exec convex run knowledgeAccess:bootstrap '{"userId":"<verified account ID>"}'`. The internal mutation is available only to a deployment operator and refuses to create another initial administrator once one exists.
-3. If the company has approved the configured OpenAI or OpenAI-compatible endpoint to receive **retrieved passages, indexed text, and questions**, set `KNOWLEDGE_MODEL_ENABLED=true` on that Convex deployment. Set `OPENAI_API_KEY` there, and optionally `OPENAI_BASE_URL`. The default endpoint is OpenAI; embeddings use `text-embedding-3-small` (1,536 dimensions). Do not use development credentials or enable the flag for unapproved documents. Leaving the flag unset blocks knowledge indexing and generation from sending data to the model. This flag does not govern the existing general chat and its private attachments.
+3. Set `OPENAI_API_KEY` on the Convex deployment, and optionally `OPENAI_BASE_URL`. Knowledge indexing and answers are available when the key is configured. Use only a provider your organization has approved to receive **retrieved passages, indexed text, and questions**. The default endpoint is OpenAI; embeddings use `text-embedding-3-small` (1,536 dimensions).
 4. Open **Admin** (`/admin`) from the sidebar to manage documents, collections, departments, and users. A restricted collection is visible to approved staff who belong to any selected department or have direct access. An empty restricted policy grants access only to administrators. Direct grants are kept when a collection is switched to all approved staff. In **Users**, open an account's menu to edit its name and department memberships. User search and sorting apply to loaded accounts; use **Load more users** to expand the set. To resolve an indexing failure, correct its cause and retry, or upload a replacement. An optional effective date must be today or earlier (UTC).
+
+In **Admin → Documents**, type a collection name in the collection picker to filter its options. The selected collection's document table shows the latest file, publication and indexing status, and available actions.
+
+HWP indexing requires the [rhwp v0.9.1 CLI](https://github.com/edwardkim/rhwp/releases/tag/v0.9.1) on the Convex Node action's `PATH`. The self-hosted Compose image includes it; run `docker compose up -d --build backend` to rebuild an existing backend without replacing its data volume. A Convex Cloud deployment does not include this binary. Conversion uses `rhwp export-markdown` locally and indexes the page text and tables, not the images. Encrypted HWP, HWPX, and image-only HWP are not supported; Markdown does not preserve merged table cells.
 
 A replacement only takes over after indexing succeeds. Citations continue to open the exact version used while it belongs to the same uninterrupted publication. Withdrawing a document blocks retrieval and its dependent saved assistant answers, including access through old citation links. Revocation cannot undo prior downloads, copies, or requests already received by the model provider. Staff approval is independent of Mindoc sign-in; revoking it does not remove the user's personal chats or files.
 
-Uploads are limited to 5 MiB and 160 indexed passages per document. Image-only PDFs need OCR before uploading. A searchable text preview is available for all supported formats, PDF originals can be opened at the cited page, and original DOCX and Markdown files can be downloaded. Private attachments are never added to the shared library automatically. Management shows a bounded recent sample of answer outcomes and latency plus audit events; those records do not include questions, passages, or generated text.
+Uploads are limited to 5 MiB and 160 indexed passages per document. Image-only PDFs need OCR before uploading. A searchable text preview is available for all supported formats, PDF originals can be opened at the cited page, and other originals can be downloaded. Private attachments are never added to the shared library automatically. Management shows a bounded recent sample of answer outcomes and latency plus audit events; those records do not include questions, passages, or generated text.
 
 ## Interface language
 

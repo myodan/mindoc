@@ -106,8 +106,16 @@ function koreanPdf() {
 describe("knowledge document parsing", () => {
   it("recognizes supported filename extensions without relying on MIME type", () => {
     expect(
-      ["A.PDF", "A.Docx", "guide.md", "guide.MARKDOWN", "guide.md.exe"].map(knowledgeFileFormat),
-    ).toEqual(["pdf", "docx", "markdown", "markdown", null]);
+      ["A.PDF", "A.Docx", "guide.HWP", "guide.md", "guide.MARKDOWN", "guide.md.exe"].map(
+        knowledgeFileFormat,
+      ),
+    ).toEqual(["pdf", "docx", "hwp", "markdown", "markdown", null]);
+  });
+
+  it("rejects renamed text files instead of indexing them as HWP", async () => {
+    await expect(parseKnowledgeDocument("hwp", strToU8("Not an HWP document"))).rejects.toMatchObject({
+      code: "invalid_hwp",
+    });
   });
 
   it("extracts PDF text with original page numbers across an empty page", async () => {
