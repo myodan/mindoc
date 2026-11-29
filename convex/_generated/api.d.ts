@@ -11,7 +11,6 @@
 import type * as attachmentConfig from "../attachmentConfig.js";
 import type * as auth from "../auth.js";
 import type * as chat from "../chat.js";
-import type * as chatA2ui from "../chatA2ui.js";
 import type * as chatConfig from "../chatConfig.js";
 import type * as chatGeneration from "../chatGeneration.js";
 import type * as files from "../files.js";
@@ -35,7 +34,6 @@ declare const fullApi: ApiFromModules<{
   attachmentConfig: typeof attachmentConfig;
   auth: typeof auth;
   chat: typeof chat;
-  chatA2ui: typeof chatA2ui;
   chatConfig: typeof chatConfig;
   chatGeneration: typeof chatGeneration;
   files: typeof files;

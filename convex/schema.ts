@@ -115,6 +115,7 @@ export default defineSchema({
       v.object({
         jobId: v.id("_scheduled_functions"),
         text: v.string(),
+        // JSON-render spec snapshot; prior jobs used this key for a message batch.
         messagesJson: v.optional(v.string()),
         contextVersionIds: v.array(v.id("knowledgeVersions")),
       }),
@@ -125,6 +126,7 @@ export default defineSchema({
   chatSurfaces: defineTable({
     threadId: v.id("chatThreads"),
     order: v.number(),
+    // Keep the persisted keys so previously stored surfaces remain readable.
     messagesJson: v.string(),
     updates: v.array(v.object({ surfaceId: v.string(), message: v.string() })),
   }).index("by_threadId_and_order", ["threadId", "order"]),

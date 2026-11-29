@@ -1,4 +1,5 @@
 # pnpm
+/ai-sdk
 /configure-selective-highlighting
 /extend-language-support
 /getting-started

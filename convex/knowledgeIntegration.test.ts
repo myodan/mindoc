@@ -8,7 +8,8 @@ import type { FunctionArgs, GenericDatabaseWriter, SystemDataModel } from "conve
 import { v } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { openChatSurfaces } from "../src/features/chat/lib/chat-a2ui-catalog";
+import { parseChatUiSpec } from "../src/features/chat/lib/chat-ui-catalog";
+import { readSavedChatUi } from "../src/features/chat/lib/chat-ui-history";
 import { api, components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalAction } from "./_generated/server";
@@ -24,6 +25,14 @@ const search = api.knowledgeSearch;
 const chat = api.chat;
 const indexing = internal.knowledgeDocuments;
 const embedding = Array.from({ length: knowledgeEmbeddingDimensions }, (_, i) => (i === 0 ? 1 : 0));
+
+function uiPatch(path: string, value: unknown, op = "add") {
+  return JSON.stringify({ op, path, value });
+}
+
+function uiReply(prose: string, ...patches: string[]) {
+  return `${prose}\n\`\`\`spec\n${patches.join("\n")}\n\`\`\``;
+}
 
 beforeEach(() => {
   // Hold scheduled actions while the tests exercise the worker mutations directly.
@@ -219,6 +228,24 @@ function textStream(
     ...(sourceUrl
       ? [
           {
+            type: "response.output_item.added",
+            output_index: 1,
+            item: { type: "web_search_call", id: "search_1", status: "in_progress" },
+          },
+          {
+            type: "response.output_item.done",
+            output_index: 1,
+            item: {
+              type: "web_search_call",
+              id: "search_1",
+              status: "completed",
+              action: {
+                type: "search",
+                sources: [{ type: "url", url: sourceUrl }, { type: "url", url: "https://other.example/" }],
+              },
+            },
+          },
+          {
             type: "response.output_text.annotation.added",
             annotation: {
               type: "url_citation",
@@ -306,64 +333,35 @@ test.each(["text", "routed", "explicit", "invalid"])("public web reply (%s)", as
       } else {
         expect(input).not.toContain("chart labels in Korean");
       }
-      expect(input).toContain("return one A2UI surface with a single root Chart");
       if (mode === "text") return Promise.resolve(textStream(model, publicAnswer, sourceUrl));
-      const messages = [
-        {
-          version: "1.0",
-          createSurface: {
-            surfaceId: "prices",
-            catalogId: "https://github.com/myodan/mindoc/a2ui/chat-v1",
-            components: [
-              {
-                id: "root",
-                component: "Chart",
-                kind: "line",
-                title: valueLabel,
-                seriesLabel: `${valueLabel} ($)`,
-                data:
-                  mode === "invalid"
-                    ? []
-                    : [
-                        { label: "November 23, 2026", value: 165.05 },
-                        { label: "November 24, 2026", value: 155.38 },
-                        { label: "November 25, 2026", value: 149.3 },
-                        { label: "November 27, 2026", value: 150.49 },
-                      ],
-              },
-            ],
-          },
-        },
-      ];
+      const data =
+        mode === "invalid"
+          ? []
+          : [
+              { label: "November 23, 2026", value: 165.05 },
+              { label: "November 24, 2026", value: 155.38 },
+              { label: "November 25, 2026", value: 149.3 },
+              { label: "November 27, 2026", value: 150.49 },
+            ];
+      const chart = {
+        type: "Chart",
+        props: { kind: "line", title: valueLabel, seriesLabel: `${valueLabel} ($)`, data },
+      };
+      const root = uiPatch("/root", "prices");
       if (mode === "explicit") {
-        const { createSurface } = messages[0];
-        const [chart] = createSurface.components;
-        const initial = {
-          version: "1.0",
-          createSurface: {
-            ...createSurface,
-            components: [{ ...chart, data: chart.data.slice(0, 2) }],
-          },
-        };
-        const update = {
-          version: "1.0",
-          updateComponents: { surfaceId: createSurface.surfaceId, components: [chart] },
-        };
+        const firstChart = uiPatch("/elements/prices", {
+          ...chart,
+          props: { ...chart.props, data: data.slice(0, 2) },
+        });
         return Promise.resolve(
-          textStream(
-            model,
-            `${publicAnswer}\n<a2ui-json>\n[${JSON.stringify(initial)},`,
-            sourceUrl,
-            {
-              // The provider can end while the wrapper is still open. Both complete
-              // messages must survive the handoff from preview to saved reply.
-              text: `${JSON.stringify(update)}]`,
-              wait: continuation.promise,
-            },
-          ),
+          textStream(model, `${publicAnswer}\n\`\`\`spec\n${root}\n${firstChart}\n`, sourceUrl, {
+            // The last complete patch must survive even without a final newline or fence.
+            text: uiPatch("/elements/prices/props/data", data, "replace"),
+            wait: continuation.promise,
+          }),
         );
       }
-      const reply = `${publicAnswer}\n<a2ui-json>\n${JSON.stringify(messages)}\n</a2ui-json>`;
+      const reply = uiReply(publicAnswer, root, uiPatch("/elements/prices", chart));
       return Promise.resolve(textStream(model, reply, sourceUrl));
     }
     seen.push("attachment");
@@ -404,28 +402,26 @@ test.each(["text", "routed", "explicit", "invalid"])("public web reply (%s)", as
   );
   if (!reply) throw new Error("Expected the original public web reply.");
   expect(reply.parts).toContainEqual(
-    expect.objectContaining({ type: "source-url", url: sourceUrl }),
+    expect.objectContaining({ type: "source-url", url: sourceUrl, title: "Public data" }),
+  );
+  expect(reply.parts).toContainEqual(
+    expect.objectContaining({ type: "source-url", url: "https://other.example/" }),
   );
   const surface = await employee.query(chat.surfaceReply, { threadId, order: reply.order });
   if (mode === "routed" || mode === "explicit") {
-    const processor = surface && openChatSurfaces(surface.messagesJson);
-    if (!processor) throw new Error("Expected a published chart.");
-    try {
-      const root = processor.getSurface("prices")?.componentsModel.get("root");
-      expect(root?.type).toBe("Chart");
-      expect(root?.properties).toMatchObject({
-        kind: "line",
-        seriesLabel: `${valueLabel} ($)`,
-        data: [
-          { label: "November 23, 2026", value: 165.05 },
-          { label: "November 24, 2026", value: 155.38 },
-          { label: "November 25, 2026", value: 149.3 },
-          { label: "November 27, 2026", value: 150.49 },
-        ],
-      });
-    } finally {
-      processor.dispose();
-    }
+    const spec = surface && parseChatUiSpec(surface.messagesJson);
+    const root = spec?.elements[spec.root];
+    expect(root?.type).toBe("Chart");
+    expect(root?.props).toMatchObject({
+      kind: "line",
+      seriesLabel: `${valueLabel} ($)`,
+      data: [
+        { label: "November 23, 2026", value: 165.05 },
+        { label: "November 24, 2026", value: 155.38 },
+        { label: "November 25, 2026", value: 149.3 },
+        { label: "November 27, 2026", value: 150.49 },
+      ],
+    });
   } else {
     expect(surface).toBeNull();
   }
@@ -483,45 +479,40 @@ test.each(["Choose a date.", ""])(
     vi.stubEnv("OPENAI_BASE_URL", "https://card-test.example/v1");
     await t.mutation(internal.chat.saveModelCatalog, { chatModels: [{ id: model, efforts: [] }] });
 
-    const messagesJson = JSON.stringify([
-      {
-        version: "1.0",
-        createSurface: {
-          surfaceId: "schedule",
-          catalogId: "https://github.com/myodan/mindoc/a2ui/chat-v1",
-          dataModel: { date: "2027-01-20" },
-          components: [
-            { id: "root", component: "Column", children: ["date", "confirm", "chart"] },
-            {
-              id: "date",
-              component: "DateTimeInput",
-              value: { "@path": "/date" },
-              enableDate: true,
-            },
-            {
-              id: "confirm",
-              component: "Button",
-              child: "label",
-              action: {
-                event: { name: "confirm", context: { date: { "@path": "/date" } } },
-              },
-            },
-            { id: "label", component: "Text", text: "Confirm date" },
-            {
-              id: "chart",
-              component: "Chart",
-              kind: "bar",
-              title: "Monthly totals",
-              seriesLabel: "Count",
-              data: [
-                { label: "January", value: 12 },
-                { label: "February", value: 18 },
-              ],
-            },
-          ],
+    const reply = uiReply(
+      prose,
+      uiPatch("/root", "schedule"),
+      uiPatch("/state/form/date", "2027-01-20"),
+      uiPatch("/elements", {
+        schedule: { type: "Column", props: {}, children: ["date", "confirm", "chart"] },
+        date: {
+          type: "DateTimeInput",
+          props: { value: { $bindState: "/form/date" }, enableDate: true },
         },
-      },
-    ]);
+        confirm: {
+          type: "Button",
+          props: { label: "Confirm date" },
+          on: {
+            press: {
+              action: "submit",
+              params: { componentId: "confirm", values: { date: { $state: "/form/date" } } },
+            },
+          },
+        },
+        chart: {
+          type: "Chart",
+          props: {
+            kind: "bar",
+            title: "Monthly totals",
+            seriesLabel: "Count",
+            data: [
+              { label: "January", value: 12 },
+              { label: "February", value: 18 },
+            ],
+          },
+        },
+      }),
+    );
     const item = { type: "message", id: "msg_ui" };
     let providerCalls = 0;
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
@@ -530,7 +521,6 @@ test.each(["Choose a date.", ""])(
       providerCalls++;
       const body = JSON.parse(String(init.body));
       expect(body.stream).toBe(true);
-      expect(JSON.stringify(body.input)).toContain("Bar for comparisons; line for ordered trends.");
       expect(body.tools.map(({ name }: { name: string }) => name)).toEqual([
         "search_company",
         "search_web",
@@ -543,7 +533,7 @@ test.each(["Choose a date.", ""])(
           output_index: 0,
           item_id: item.id,
           content_index: 0,
-          delta: `${prose}\n<a2ui-json>\n${messagesJson}\n</a2ui-json>`,
+          delta: reply,
         },
         { type: "response.output_item.done", output_index: 0, item },
         { type: "response.completed", response: {} },
@@ -569,43 +559,36 @@ test.each(["Choose a date.", ""])(
     if (!assistant) throw new Error("Expected an assistant turn.");
     const slot = { threadId, order: assistant.order };
     expect(await employee.query(chat.surfaceReply, slot)).toMatchObject({
-      messagesJson: expect.stringContaining('"component":"Chart"'),
+      messagesJson: expect.stringContaining('"type":"Chart"'),
     });
-    const action = {
-      name: "confirm",
-      surfaceId: "schedule",
-      sourceComponentId: "confirm",
-      timestamp: "2025-02-01T12:00:00.000Z",
-      context: { date: "2027-02-20" },
-    };
+    const submission = { componentId: "confirm", values: { date: "2027-02-20" } };
     expect(await admin.query(chat.surfaceReply, slot)).toBeNull();
     await expect(
       admin.action(api.chatGeneration.submitSurfaceAction, {
         ...slot,
-        message: { version: "1.0", action },
+        message: submission,
       }),
     ).rejects.toThrow(/not available/i);
     await expect(
       employee.action(api.chatGeneration.submitSurfaceAction, {
         ...slot,
-        message: { version: "1.0", action: { ...action, sourceComponentId: "label" } },
+        message: { ...submission, componentId: "date" },
+      }),
+    ).rejects.toThrow(/not available/i);
+    await expect(
+      employee.action(api.chatGeneration.submitSurfaceAction, {
+        ...slot,
+        message: { ...submission, values: { undeclared: "2027-02-20" } },
       }),
     ).rejects.toThrow(/not available/i);
     await employee.action(api.chatGeneration.submitSurfaceAction, {
       ...slot,
-      message: { version: "1.0", action },
+      message: submission,
     });
     const saved = await employee.query(chat.surfaceReply, slot);
-    expect(saved?.updates.map((update) => JSON.parse(update))).toEqual([
-      {
-        version: "1.0",
-        updateDataModel: {
-          surfaceId: "schedule",
-          path: "/submission",
-          value: { date: "2027-02-20" },
-        },
-      },
-    ]);
+    expect(saved?.updates.map((update) => JSON.parse(update))).toEqual([submission]);
+    expect(saved && readSavedChatUi(saved.messagesJson, saved.updates)?.state?.submission)
+      .toEqual({ date: "2027-02-20" });
     expect((await employee.query(chat.listMessages, { threadId, paginationOpts })).page).toEqual(
       page,
     );
@@ -871,28 +854,23 @@ test.each(generationJobNames)(
     expect(await messages()).toMatchObject([{ role: "user", text: prompt }]);
 
     const text = `${cited.text} [1]`;
-    const messagesJson = JSON.stringify([
-      {
-        version: "1.0",
-        createSurface: {
-          surfaceId: "support",
-          catalogId: "https://github.com/myodan/mindoc/a2ui/chat-v1",
-          components: [
-            {
-              id: "root",
-              component: "Chart",
-              kind: "bar",
-              title: "Support window",
-              seriesLabel: "Minutes",
-              data: [
-                { label: "Weekdays", value: 12 },
-                { label: "Weekends", value: 20 },
-              ],
-            },
-          ],
+    const messagesJson = JSON.stringify({
+      root: "support",
+      elements: {
+        support: {
+          type: "Chart",
+          props: {
+            kind: "bar",
+            title: "Support window",
+            seriesLabel: "Minutes",
+            data: [
+              { label: "Weekdays", value: 12 },
+              { label: "Weekends", value: 20 },
+            ],
+          },
         },
       },
-    ]);
+    });
     fixture.completion = {
       text,
       messagesJson,

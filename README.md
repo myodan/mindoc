@@ -4,13 +4,17 @@ Mindoc separates personal chats and attachments from a shared company knowledge 
 
 Use the **…** menu beside a chat in the sidebar to rename it or permanently delete the conversation. Files in **My files** are not deleted with the chat.
 
-Mindoc uses the official A2UI agent SDK to generate interactive surfaces. Try asking for a date form with a confirm button, or a line chart of January: 12, February: 18, March: 15. Charts support one series with up to 30 points. Standard A2UI actions update the original surface without creating a chat message. Grounded knowledge answers can include a read-only chart alongside cited text; charts follow the same access controls as the cited answer.
+Mindoc uses Vercel [json-render](https://json-render.dev/) to generate interactive UI from a catalog backed by its shadcn components. Try asking for a date form with a confirm button, or a line chart of January: 12, February: 18, March: 15. Charts support one series with up to 30 points. Form submissions update the original reply without creating a chat message.
 
-Reply text and renderable A2UI updates stream during generation. In-progress surfaces are read-only and are replaced by the validated final reply. Company knowledge previews are visible only while the reader can access every retrieved document version; the final answer still requires valid citations.
+The catalog generates [inline SpecStream](https://json-render.dev/docs/generation-modes) instructions. The Convex worker applies SDK patches and persists only validated specs. Web and company search use a chart-only catalog. React renders saved specs with the SDK's catalog-bound renderer; form submissions are checked against the saved spec before being stored.
 
-Mindoc uses its shadcn components for Basic Catalog buttons, cards, dividers, form controls, tabs, and dialogs. Other components retain the official A2UI renderer.
+Reply text and validated UI stream during generation. Previews are read-only. Company knowledge previews are visible only while the reader can access every retrieved document version; the final answer still requires valid citations. A grounded answer can include a read-only chart subject to the same access controls as the cited text.
 
-Public web search uses a standalone search query rewritten from the current question. The search step receives no chat history, private attachments, or company documents. The assistant can return an A2UI chart for sourced trends or comparisons without an explicit request. The accompanying text and source links remain visible. The configured provider must support the Responses `web_search` tool for web answers with clickable sources.
+Chat Markdown supports emphasis next to Chinese, Japanese, and Korean punctuation, and renders LaTeX with KaTeX. Use `$$...$$` inline or put the `$$` delimiters on separate lines for display equations. Single `$` signs remain available for currency.
+
+Public web search uses a standalone search query rewritten from the current question. The search step receives no chat history, private attachments, or company documents. The assistant can return a chart for sourced trends or comparisons without an explicit request. The accompanying text and source links remain visible. The configured provider must support the Responses `web_search` tool for web answers with clickable sources.
+
+Use the **Web sources** button below a reply to browse its source links in the side panel. The panel shows page titles when the search provider supplies them and requests site icons by hostname only.
 
 ## Enable company knowledge
 

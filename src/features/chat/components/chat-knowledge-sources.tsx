@@ -3,6 +3,7 @@ import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { ArrowRight, X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 
 import { Button, buttonVariants } from "~/components/ui/button";
 import {
@@ -127,25 +128,54 @@ export function ChatKnowledgeSourceInspector({
   const index = result?.sources.findIndex(({ _id }) => _id === selection.chunkId) ?? -1;
   const source = index < 0 ? undefined : result?.sources[index];
   const sourceId = source?._id;
-  const isMobile = useIsMobile();
-  const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (!sourceId && result !== undefined) onClose(selection);
   }, [onClose, result, selection, sourceId]);
 
-  useEffect(() => {
-    if (sourceId && !isMobile) heading.current?.focus({ preventScroll: true });
-  }, [isMobile, selection.messageId, sourceId]);
-
   if (!source) return null;
 
+  return (
+    <ChatSourcePanel
+      key={`${selection.messageId}:${sourceId}`}
+      panelId={panelId}
+      title={m.breezy_waffle_grove()}
+      description={m.hollow_mango_slope()}
+      trigger={selection.trigger}
+      onClose={() => onClose(selection)}
+    >
+      <SourceExcerpt source={source} number={index + 1} />
+    </ChatSourcePanel>
+  );
+}
+
+export function ChatSourcePanel({
+  panelId,
+  title,
+  description,
+  trigger,
+  onClose,
+  children,
+}: {
+  panelId: string;
+  title: string;
+  description?: string;
+  trigger: HTMLButtonElement;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const isMobile = useIsMobile();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!isMobile) heading.current?.focus({ preventScroll: true });
+  }, [isMobile]);
+
   function close() {
-    onClose(selection);
+    onClose();
     // A modal Sheet must unmount before its opener can receive focus again.
     requestAnimationFrame(() => {
-      if (selection.trigger.isConnected && document.activeElement === document.body) {
-        selection.trigger.focus({ preventScroll: true });
+      if (trigger.isConnected && document.activeElement === document.body) {
+        trigger.focus({ preventScroll: true });
       }
     });
   }
@@ -159,10 +189,10 @@ export function ChatKnowledgeSourceInspector({
     >
       <SheetContent id={panelId} side="bottom" className="max-h-[80dvh]" finalFocus={false}>
         <SheetHeader className="shrink-0 pe-12">
-          <SheetTitle>{m.breezy_waffle_grove()}</SheetTitle>
-          <SheetDescription>{m.hollow_mango_slope()}</SheetDescription>
+          <SheetTitle>{title}</SheetTitle>
+          {description && <SheetDescription>{description}</SheetDescription>}
         </SheetHeader>
-        <SourceExcerpt key={sourceId} source={source} number={index + 1} />
+        {children}
       </SheetContent>
     </Sheet>
   ) : (
@@ -177,9 +207,9 @@ export function ChatKnowledgeSourceInspector({
         }
       }}
     >
-      <div className="flex shrink-0 items-center justify-between gap-2 px-4 py-3">
-        <h2 ref={heading} id={`${panelId}-heading`} tabIndex={-1} className="text-sm font-medium">
-          {m.breezy_waffle_grove()}
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b px-4">
+        <h2 ref={heading} id={`${panelId}-heading`} tabIndex={-1} className="text-sm font-medium outline-none">
+          {title}
         </h2>
         <Button
           type="button"
@@ -191,7 +221,7 @@ export function ChatKnowledgeSourceInspector({
           <X />
         </Button>
       </div>
-      <SourceExcerpt key={sourceId} source={source} number={index + 1} />
+      {children}
     </aside>
   );
 }

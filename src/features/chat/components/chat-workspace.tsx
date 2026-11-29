@@ -1,4 +1,3 @@
-import type { ActionMessage } from "@a2ui/web_core/v1_0";
 import { useUIMessages } from "@convex-dev/agent/react";
 import type { UIMessage } from "@convex-dev/agent/react";
 import { ClientOnly, Link, getRouteApi, useRouter } from "@tanstack/react-router";
@@ -27,7 +26,7 @@ import {
   useState,
 } from "react";
 import type { ComponentProps } from "react";
-import { Streamdown, defaultUrlTransform } from "streamdown";
+import { defaultUrlTransform } from "streamdown";
 import type { Components } from "streamdown";
 
 import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
@@ -70,20 +69,19 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "~/components/ui/message-scroller";
-import { Separator } from "~/components/ui/separator";
 import { Spinner } from "~/components/ui/spinner";
 import { chatHighlightCss, chatHighlighter } from "~/features/chat/lib/chat-highlight.js";
 
 import { api } from "../../../../convex/_generated/api.js";
 import { attachmentIdFromUrl } from "../../../../convex/attachmentConfig.js";
-import { readChatA2uiReply } from "../../../../convex/chatA2ui.js";
-import type { ChatA2uiReply } from "../../../../convex/chatA2ui.js";
 import { MAX_PROMPT_LENGTH } from "../../../../convex/chatConfig.js";
 import type { ReasoningEffort } from "../../../../convex/chatConfig.js";
 import type { OpenAIModelList } from "../../../../convex/chatGeneration.js";
 import * as m from "../../../paraglide/messages.js";
 import { FileDownloadButton } from "../../files/components/user-files.js";
 import type { FileChoice } from "../../files/components/user-files.js";
+import type { ChatUiSubmission } from "../lib/chat-ui-catalog.js";
+import { readHistoricalChatTool } from "../lib/chat-ui-history.js";
 import { ChatAttachmentPicker } from "./chat-attachment-picker.js";
 import { ChatFileMentions } from "./chat-file-mentions.js";
 import {
@@ -91,8 +89,13 @@ import {
   ChatKnowledgeSourceInspector,
 } from "./chat-knowledge-sources.js";
 import type { KnowledgeSourceSelection } from "./chat-knowledge-sources.js";
+import { ChatStreamdown } from "./chat-streamdown.js";
+import { ChatWebSourceButton, ChatWebSourceInspector } from "./chat-web-sources.js";
+import type { WebSourceSelection } from "./chat-web-sources.js";
 
-const ChatA2uiSurfaces = lazy(() => import("./chat-a2ui-surfaces.js"));
+type SourceSelection = KnowledgeSourceSelection | WebSourceSelection;
+
+const ChatUiSurface = lazy(() => import("./chat-ui-surface.js"));
 
 const effortLabels: Record<ReasoningEffort, () => string> = {
   none: m.summer_thimble_harbor,
@@ -168,6 +171,7 @@ const ChatMessage = memo(function ChatMessage({
   message,
   knowledgeThreadId,
   activeChunkId,
+  webSourcesExpanded,
   panelId,
   onSourceOpen,
   onSurfaceAction,
@@ -176,9 +180,10 @@ const ChatMessage = memo(function ChatMessage({
   message: UIMessage;
   knowledgeThreadId?: string;
   activeChunkId?: KnowledgeSourceSelection["chunkId"];
+  webSourcesExpanded: boolean;
   panelId: string;
-  onSourceOpen: (selection: KnowledgeSourceSelection) => void;
-  onSurfaceAction?: (order: number, message: ActionMessage) => void;
+  onSourceOpen: (selection: SourceSelection) => void;
+  onSurfaceAction?: (order: number, message: ChatUiSubmission) => void;
   surfaceThreadId?: string;
 }) {
   const [copyStatus, setCopyStatus] = useState<"success" | "error">();
@@ -228,10 +233,8 @@ const ChatMessage = memo(function ChatMessage({
   }
 
   const messagesJson = knowledgeThreadId ? sources?.messagesJson : nativeSurface?.messagesJson;
-  let surfaceReply: ChatA2uiReply | undefined = messagesJson
-    ? { messagesJson, summary: "" }
-    : undefined;
-  if (!surfaceReply && !knowledgeThreadId && message.role === "assistant") {
+  let toolReply: { messagesJson: string; summary: string } | undefined;
+  if (!knowledgeThreadId && message.role === "assistant") {
     for (const part of message.parts) {
       if (
         !part.type.startsWith("tool-") ||
@@ -240,10 +243,13 @@ const ChatMessage = memo(function ChatMessage({
         part.preliminary
       )
         continue;
-      surfaceReply = readChatA2uiReply(part.type, part.output);
-      if (surfaceReply) break;
+      toolReply = readHistoricalChatTool(part.type, part.output);
+      if (toolReply) break;
     }
   }
+  const surfaceReply = messagesJson
+    ? { messagesJson, summary: toolReply?.summary ?? "" }
+    : toolReply;
   if (!text && !surfaceReply) return null;
   if (knowledgeThreadId && !sources) {
     return reference !== "skip" && sources === undefined ? (
@@ -260,7 +266,10 @@ const ChatMessage = memo(function ChatMessage({
       if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password)
         return;
       webSources ??= new Map();
-      if (!webSources.has(url.href)) webSources.set(url.href, title?.trim() || url.hostname);
+      const previousTitle = webSources.get(url.href);
+      const displayTitle = title?.trim();
+      if (!previousTitle || (previousTitle === url.hostname && displayTitle))
+        webSources.set(url.href, displayTitle || url.hostname);
     } catch {
       // An invalid provider URL must not become a link.
     }
@@ -272,64 +281,54 @@ const ChatMessage = memo(function ChatMessage({
         if (source.sourceType === "url") addWebSource(source.url, source.title);
       }
     }
-    if (!webSources) {
-      for (const part of message.parts) {
-        if (part.type === "source-url") addWebSource(part.url, part.title);
-      }
+    for (const part of message.parts) {
+      if (part.type === "source-url") addWebSource(part.url, part.title);
     }
   }
+  const links = webSources;
 
   return (
     <Message role="article" aria-label="Mindoc">
       <MessageContent>
         <MessageHeader>Mindoc</MessageHeader>
-        {text && (
-          <Bubble variant="ghost" className="w-full">
-            <BubbleContent className="chat-markdown w-full wrap-anywhere">
-              <Streamdown
-                mode="static"
-                skipHtml
-                controls={false}
-                components={knowledgeThreadId ? knowledgeMarkdownComponents : markdownComponents}
-                urlTransform={knowledgeThreadId ? () => undefined : defaultUrlTransform}
-              >
-                {text}
-              </Streamdown>
-            </BubbleContent>
-          </Bubble>
-        )}
-        {surfaceReply && (
-          <ClientOnly>
-            <Suspense fallback={null}>
-              <ChatA2uiSurfaces
-                reply={surfaceReply}
-                updates={nativeSurface?.updates}
-                onAction={(event) => onSurfaceAction?.(message.order, event)}
-              />
-            </Suspense>
-          </ClientOnly>
-        )}
-        {webSources && (
-          <section aria-label={m.slate_iris_kite()} className="flex flex-col gap-1">
-            <p className="text-xs font-medium text-muted-foreground">{m.slate_iris_kite()}</p>
-            <ul className="flex flex-wrap gap-2">
-              {Array.from(webSources, ([url, title]) => (
-                <li key={url} className="max-w-full min-w-0">
-                  <a
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block truncate text-sm underline underline-offset-4"
-                    title={title}
-                  >
-                    {title}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
+        <Bubble variant="ghost" className="w-full">
+          <BubbleContent className="chat-markdown w-full wrap-anywhere">
+            <ChatStreamdown
+              skipHtml
+              controls={false}
+              components={knowledgeThreadId ? knowledgeMarkdownComponents : markdownComponents}
+              urlTransform={knowledgeThreadId ? () => undefined : defaultUrlTransform}
+              surface={
+                surfaceReply && (
+                  <ClientOnly>
+                    <Suspense fallback={null}>
+                      <ChatUiSurface
+                        reply={surfaceReply}
+                        updates={nativeSurface?.updates}
+                        onAction={
+                          nativeSurface && onSurfaceAction
+                            ? (event) => onSurfaceAction(message.order, event)
+                            : undefined
+                        }
+                      />
+                    </Suspense>
+                  </ClientOnly>
+                )
+              }
+            >
+              {text}
+            </ChatStreamdown>
+          </BubbleContent>
+        </Bubble>
         <MessageFooter className="flex-wrap gap-2">
+          {links && (
+            <ChatWebSourceButton
+              count={links.size}
+              panelId={panelId}
+              expanded={webSourcesExpanded}
+              onOpen={(trigger) => onSourceOpen({ messageId: message.id, links, trigger })}
+            />
+          )}
           {sources && (
             <ChatKnowledgeSourceButtons
               result={sources}
@@ -473,8 +472,8 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
   const [requestError, setRequestError] = useState<string>();
   const composer = useRef<HTMLTextAreaElement>(null);
   const panelId = useId();
-  const [selection, setSelection] = useState<KnowledgeSourceSelection | null>(null);
-  const closeSource = useCallback((closed: KnowledgeSourceSelection) => {
+  const [selection, setSelection] = useState<SourceSelection | null>(null);
+  const closeSource = useCallback((closed: SourceSelection) => {
     setSelection((current) => (current === closed ? null : current));
   }, []);
   const knowledgeThreadId = scopedThread && !checkingScope && !unavailable ? threadId : undefined;
@@ -497,7 +496,8 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
         : m.new_chat();
   const messages = transcript.results;
   const activeSelection =
-    knowledgeThreadId && selection && messages.some(({ id }) => id === selection.messageId)
+    selection && !unavailable && ("links" in selection || knowledgeThreadId) &&
+    messages.some(({ id }) => id === selection.messageId)
       ? selection
       : null;
   if (selection && !activeSelection) setSelection(null);
@@ -538,7 +538,7 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
 
   const submitSurfaceAction = useAction(api.chatGeneration.submitSurfaceAction);
   const sendSurfaceAction = useCallback(
-    (order: number, message: ActionMessage) => {
+    (order: number, message: ChatUiSubmission) => {
       if (!threadId || scopedThread) return;
       void changeChat(() => submitSurfaceAction({ threadId, order, message }));
     },
@@ -572,7 +572,7 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
     <div className="flex min-h-0 min-w-0 flex-1">
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <style>{chatHighlightCss}</style>
-        <header className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-2 sm:px-6">
+        <header className="flex h-10 shrink-0 items-center border-b px-3 sm:px-6">
           <h1
             className="min-w-0 flex-1 basis-full truncate text-sm font-medium sm:basis-auto"
             title={title}
@@ -580,7 +580,6 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
             {title}
           </h1>
         </header>
-        <Separator />
 
         {opening ? (
           <div
@@ -670,12 +669,15 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                         }
                         panelId={panelId}
                         activeChunkId={
-                          activeSelection?.messageId === message.id
+                          activeSelection?.messageId === message.id && "chunkId" in activeSelection
                             ? activeSelection.chunkId
                             : undefined
                         }
+                        webSourcesExpanded={
+                          activeSelection?.messageId === message.id && "links" in activeSelection
+                        }
                         onSourceOpen={setSelection}
-                        onSurfaceAction={sendSurfaceAction}
+                        onSurfaceAction={!scopedThread && threadId ? sendSurfaceAction : undefined}
                         surfaceThreadId={threadId}
                       />
                     </MessageScrollerItem>
@@ -686,32 +688,35 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
                         <Message role="article" aria-label="Mindoc">
                           <MessageContent>
                             <MessageHeader>Mindoc</MessageHeader>
-                            {thread.replyPreview && (
-                              <Bubble variant="ghost" className="w-full">
-                                <BubbleContent className="chat-markdown w-full wrap-anywhere">
-                                  <Streamdown
-                                    isAnimating
-                                    skipHtml
-                                    controls={false}
-                                    components={knowledgeMarkdownComponents}
-                                    urlTransform={() => undefined}
-                                  >
-                                    {thread.replyPreview}
-                                  </Streamdown>
-                                </BubbleContent>
-                              </Bubble>
-                            )}
-                            {thread.surfacePreview && (
-                              <div inert>
-                                <ClientOnly>
-                                  <Suspense fallback={null}>
-                                    <ChatA2uiSurfaces
-                                      reply={{ messagesJson: thread.surfacePreview, summary: "" }}
-                                    />
-                                  </Suspense>
-                                </ClientOnly>
-                              </div>
-                            )}
+                            <Bubble variant="ghost" className="w-full">
+                              <BubbleContent className="chat-markdown w-full wrap-anywhere">
+                                <ChatStreamdown
+                                  isAnimating
+                                  skipHtml
+                                  controls={false}
+                                  components={knowledgeMarkdownComponents}
+                                  urlTransform={() => undefined}
+                                  surface={
+                                    thread.surfacePreview && (
+                                      <div inert>
+                                        <ClientOnly>
+                                          <Suspense fallback={null}>
+                                            <ChatUiSurface
+                                              reply={{
+                                                messagesJson: thread.surfacePreview,
+                                                summary: "",
+                                              }}
+                                            />
+                                          </Suspense>
+                                        </ClientOnly>
+                                      </div>
+                                    )
+                                  }
+                                >
+                                  {thread.replyPreview}
+                                </ChatStreamdown>
+                              </BubbleContent>
+                            </Bubble>
                           </MessageContent>
                         </Message>
                       )}
@@ -986,7 +991,14 @@ function ChatConversation({ threadId, models }: { threadId?: string; models: Cha
           </div>
         </footer>
       </main>
-      {knowledgeThreadId && activeSelection && (
+      {activeSelection && "links" in activeSelection ? (
+        <ChatWebSourceInspector
+          key={activeSelection.messageId}
+          selection={activeSelection}
+          panelId={panelId}
+          onClose={closeSource}
+        />
+      ) : knowledgeThreadId && activeSelection && (
         <ChatKnowledgeSourceInspector
           threadId={knowledgeThreadId}
           selection={activeSelection}
