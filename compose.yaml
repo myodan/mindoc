@@ -1,11 +1,12 @@
 services:
   backend:
     build: ./docker/convex
+    restart: unless-stopped
     stop_grace_period: 10s
     stop_signal: SIGINT
     ports:
-      - "${PORT:-3210}:3210"
-      - "${SITE_PROXY_PORT:-3211}:3211"
+      - "127.0.0.1:${PORT:-3210}:3210"
+      - "127.0.0.1:${SITE_PROXY_PORT:-3211}:3211"
     volumes:
       - data:/convex/data
     environment:
@@ -53,15 +54,28 @@ services:
   dashboard:
     # Change this to :${REV} if you want to pin to a specific version
     image: ghcr.io/convex/convex-dashboard:latest
+    restart: unless-stopped
     stop_grace_period: 10s
     stop_signal: SIGINT
     ports:
-      - "${DASHBOARD_PORT:-6791}:6791"
+      - "127.0.0.1:${DASHBOARD_PORT:-6791}:6791"
     environment:
-      - NEXT_PUBLIC_DEPLOYMENT_URL=${NEXT_PUBLIC_DEPLOYMENT_URL:-http://127.0.0.1:${PORT:-3210}}
+      - NEXT_PUBLIC_DEPLOYMENT_URL=${NEXT_PUBLIC_DEPLOYMENT_URL:-${CONVEX_CLOUD_ORIGIN:-http://127.0.0.1:${PORT:-3210}}}
       - NEXT_PUBLIC_LOAD_MONACO_INTERNALLY
       - NEXT_PUBLIC_ADMIN_KEY
       - NEXT_PUBLIC_SKIP_LOGIN
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      args:
+        VITE_CONVEX_URL: "${CONVEX_CLOUD_ORIGIN:-http://127.0.0.1:${PORT:-3210}}"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
     depends_on:
       backend:
         condition: service_healthy

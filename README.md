@@ -16,9 +16,16 @@ Public web search uses a standalone search query rewritten from the current ques
 
 Use the **Web sources** button below a reply to browse its source links in the side panel. The panel shows page titles when the search provider supplies them and requests site icons by hostname only.
 
+## Deploy on a NAS
+
+1. Copy `.env.example` to `.env` on the NAS and set the two Convex HTTPS URLs. Configure the NAS reverse proxy to route the app hostname to `127.0.0.1:3000`, `CONVEX_CLOUD_ORIGIN` to `127.0.0.1:3210` (enable WebSocket forwarding), and `CONVEX_SITE_ORIGIN` to `127.0.0.1:3211`. The browser and containers must be able to reach the Convex API URL. Keep the dashboard on port `6791` private.
+2. Run `docker compose up -d --build backend web`. Start the optional dashboard with `docker compose up -d dashboard`.
+3. For a new backend, generate an administrator key with `docker compose exec backend ./generate_admin_key.sh`. In the deployment operator's shell, set `CONVEX_SELF_HOSTED_URL` to the NAS Convex API URL and `CONVEX_SELF_HOSTED_ADMIN_KEY` to that key. From the checkout, run `pnpm install --frozen-lockfile` and `pnpm exec convex deploy`. Compose does not deploy the schema or functions.
+4. Set `OPENAI_API_KEY` on the Convex deployment for chat and indexing. Keep credentials out of the web image and version control. Back up the `data` volume, and rebuild `web` if `CONVEX_CLOUD_ORIGIN` changes.
+
 ## Enable company knowledge
 
-1. Use an existing Convex deployment for the app; for self-hosted development, `compose.yaml` runs the backend and dashboard. With the project's Convex and Vite environment configured, run `pnpm install` and `pnpm dev`.
+1. Use an existing Convex deployment for the app; for self-hosted development, start the backend and dashboard with `docker compose up -d backend dashboard`. With the project's Convex and Vite environment configured, run `pnpm install` and `pnpm dev`.
 2. Have the first operator create an account and open **Knowledge**. Verify that person's identity separately and get their account ID from the approval screen. From the deployment operator's shell, explicitly select the intended deployment and run `pnpm exec convex run knowledgeAccess:bootstrap '{"userId":"<verified account ID>"}'`. The internal mutation is available only to a deployment operator and refuses to create another initial administrator once one exists.
 3. Set `OPENAI_API_KEY` on the Convex deployment, and optionally `OPENAI_BASE_URL`. Knowledge indexing and answers are available when the key is configured. Use only a provider your organization has approved to receive **retrieved passages, indexed text, and questions**. The default endpoint is OpenAI; embeddings use `text-embedding-3-small` (1,536 dimensions).
 4. Open **Admin** (`/admin`) from the sidebar to manage documents, collections, departments, and users. A restricted collection is visible to approved staff who belong to any selected department or have direct access. An empty restricted policy grants access only to administrators. Direct grants are kept when a collection is switched to all approved staff. In **Users**, open an account's menu to edit its name and department memberships. User search and sorting apply to loaded accounts; use **Load more users** to expand the set. To resolve an indexing failure, correct its cause and retry, or upload a replacement. An optional effective date must be today or earlier (UTC).
