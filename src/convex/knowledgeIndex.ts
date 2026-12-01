@@ -5,10 +5,10 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalAction } from "./_generated/server";
+import { MAX_KNOWLEDGE_CHUNKS } from "./knowledgeConfig";
 import { embedKnowledgeTexts, knowledgeModelConfigured } from "./knowledgeEmbedding";
 import {
   KnowledgeParseError,
-  MAX_KNOWLEDGE_CHUNKS,
   MAX_KNOWLEDGE_FILE_BYTES,
   parseKnowledgeDocument,
 } from "./knowledgeParser";

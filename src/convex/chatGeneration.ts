@@ -10,12 +10,12 @@ import { ConvexError, v } from "convex/values";
 import type { Infer } from "convex/values";
 import { z } from "zod";
 
-import { chatUiCatalog, parseChatUiSubmission } from "../src/features/chat/lib/chat-ui-catalog";
-import { readSavedChatUi } from "../src/features/chat/lib/chat-ui-history";
-import { openChatUiStream } from "../src/features/chat/lib/chat-ui-stream";
+import { chatUiCatalog, parseChatUiSubmission } from "../features/chat/lib/chat-ui-catalog";
+import { readSavedChatUi } from "../features/chat/lib/chat-ui-history";
+import { openChatUiStream } from "../features/chat/lib/chat-ui-stream";
 import { components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { action, env, internalAction } from "./_generated/server";
+import { action, internalAction } from "./_generated/server";
 import type { ActionCtx } from "./_generated/server";
 import { MAX_CONTEXT_FILE_BYTES, attachmentIdFromUrl } from "./attachmentConfig";
 import {
@@ -33,7 +33,8 @@ import {
 } from "./knowledgeChatAnswer";
 import type { KnowledgeGeneration } from "./knowledgeChatAnswer";
 import { knowledgeModelConfigured } from "./knowledgeEmbedding";
-import { retrieveAcrossCollections, retrieveKnowledge } from "./knowledgeRetrieval";
+import { retrieveKnowledge } from "./knowledgeRetrieval";
+import { readOpenAIEnv } from "./openaiEnv";
 import type { chatOutcome, knowledgeAnswerOutcome } from "./schema";
 import { chatModelOption, chatModelSettings } from "./schema";
 
@@ -62,7 +63,8 @@ const surfacePrompt = chatUiCatalog.prompt({
     `For a Chart: ${chartPropsInstructions}`,
   ],
 });
-const surfaceInstructions = "Answer in the user's language. Do not invent facts about the user's employer or imply that search was performed. Use UI when it is more useful than text. Choose Chart when it makes established numeric data easier to understand, even if the user did not ask for a chart. Honor the user's requested format. Plot only supplied or established values unless the user asks for example data; label example data as such.";
+const surfaceInstructions =
+  "Answer in the user's language. Do not invent facts about the user's employer or imply that search was performed. Use UI when it is more useful than text. Choose Chart when it makes established numeric data easier to understand, even if the user did not ask for a chart. Honor the user's requested format. Plot only supplied or established values unless the user asks for example data; label example data as such.";
 
 const modelCatalogResult = v.object({
   chatModels: v.array(chatModelOption),
@@ -272,8 +274,8 @@ async function generateKnowledgeReply(
       )
         throw new Error("Knowledge conversation no longer available.");
       const openai = createOpenAI({
-        apiKey: env.OPENAI_API_KEY?.trim(),
-        baseURL: env.OPENAI_BASE_URL,
+        apiKey: readOpenAIEnv("OPENAI_API_KEY"),
+        baseURL: readOpenAIEnv("OPENAI_BASE_URL"),
         fetch: (input, init) => fetch(input, { ...init, redirect: "error" }),
       });
       const decision = await generateText({
@@ -310,13 +312,15 @@ async function generateKnowledgeReply(
       const combined = `${question}\n${generation.previousQuestion}`;
       if (combined.length <= MAX_PROMPT_LENGTH) searchQuestion = combined;
     }
-    const retrieved = generation.collectionId
-      ? await retrieveKnowledge(
-          ctx,
-          { userId: generation.userId, collectionId: generation.collectionId, question },
-          signal,
-        )
-      : await retrieveAcrossCollections(ctx, generation.userId, searchQuestion, signal);
+    const retrieved = await retrieveKnowledge(
+      ctx,
+      {
+        userId: generation.userId,
+        collectionId: generation.collectionId,
+        question: generation.collectionId ? question : searchQuestion,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     const context =
       retrieved.length > MAX_KNOWLEDGE_ANSWER_SOURCES
@@ -329,8 +333,8 @@ async function generateKnowledgeReply(
       stage = "agent_setup";
       publication.contextVersionIds = [...new Set(context.map(({ versionId }) => versionId))];
       const openai = createOpenAI({
-        apiKey: env.OPENAI_API_KEY?.trim(),
-        baseURL: env.OPENAI_BASE_URL,
+        apiKey: readOpenAIEnv("OPENAI_API_KEY"),
+        baseURL: readOpenAIEnv("OPENAI_BASE_URL"),
         // Never forward knowledge sources to a redirect destination.
         fetch: (input, init) => fetch(input, { ...init, redirect: "error" }),
       });
@@ -449,12 +453,15 @@ export const listModels = action({
       if (preferred > 0) cachedModels.unshift(...cachedModels.splice(preferred, 1));
       return { chatModels: cachedModels, stale: false };
     }
-    const apiKey = env.OPENAI_API_KEY?.trim();
+    const apiKey = readOpenAIEnv("OPENAI_API_KEY");
     if (!apiKey) throw new ConvexError("OpenAI is not configured.");
 
     let models: Array<string>;
     try {
-      const baseUrl = (env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
+      const baseUrl = (readOpenAIEnv("OPENAI_BASE_URL") || "https://api.openai.com/v1").replace(
+        /\/+$/,
+        "",
+      );
       const response = await fetch(`${baseUrl}/models`, {
         headers: { Authorization: `Bearer ${apiKey}` },
         signal: AbortSignal.timeout(8_000),
@@ -491,6 +498,7 @@ export const generate = internalAction({
     let outcome: Infer<typeof chatOutcome> = "failed";
     let finalized = false;
     try {
+      if (!isAllowedChatModel(model)) return null;
       const generation = await ctx.runQuery(internal.chat.generation, args);
       if (!generation) return null;
       if (typeof generation !== "string") {
@@ -501,13 +509,14 @@ export const generate = internalAction({
         return null;
       }
       const agentThreadId = generation;
-      if (!env.OPENAI_API_KEY?.trim()) {
+      const apiKey = readOpenAIEnv("OPENAI_API_KEY");
+      if (!apiKey) {
         outcome = "unconfigured";
         return null;
       }
       const openai = createOpenAI({
-        apiKey: env.OPENAI_API_KEY,
-        baseURL: env.OPENAI_BASE_URL,
+        apiKey,
+        baseURL: readOpenAIEnv("OPENAI_BASE_URL"),
         fetch: (input, init) => fetch(input, { ...init, redirect: "error" }),
       });
       const question = await ctx.runQuery(internal.chat.searchQuestion, args);
@@ -610,7 +619,9 @@ export const generate = internalAction({
           }
           const [retrieved, content] = await Promise.all([answer.sources, answer.content]);
           const byUrl = new Map(
-            retrieved.filter((source) => source.sourceType === "url").map((source) => [source.url, source]),
+            retrieved
+              .filter((source) => source.sourceType === "url")
+              .map((source) => [source.url, source]),
           );
           // The search tool returns bare URLs; cited text carries provider-supplied page titles.
           for (const part of content) {

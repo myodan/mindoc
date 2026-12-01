@@ -18,7 +18,7 @@ export default defineConfig({
     ...tanstackConfig.ignorePatterns,
     ".agents/skills/**",
     ".claude/skills/**",
-    "convex/_generated/**",
+    "src/convex/_generated/**",
     "src/paraglide/**",
   ],
   jsPlugins: [

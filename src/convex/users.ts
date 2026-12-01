@@ -3,11 +3,9 @@ import { v } from "convex/values";
 
 import { components } from "./_generated/api";
 import { internalMutation, query } from "./_generated/server";
+import { writeKnowledgeAudit } from "./knowledgeAccess";
 
-/**
- * Create the user row for a new password account and return its id. This
- * example keeps no data in the row, but your app can put a profile here.
- */
+// Check for the first account in the same transaction that creates it.
 export const createUser = internalMutation({
   args: {
     method: v.object({
@@ -17,7 +15,12 @@ export const createUser = internalMutation({
   },
   returns: v.id("users"),
   handler: async (ctx) => {
-    return await ctx.db.insert("users", {});
+    const firstSignup = (await ctx.db.query("users").first()) === null;
+    const userId = await ctx.db.insert("users", firstSignup ? { knowledgeRole: "admin" } : {});
+    if (firstSignup) {
+      await writeKnowledgeAudit(ctx, { kind: "first_admin_granted", subjectId: userId });
+    }
+    return userId;
   },
 });
 

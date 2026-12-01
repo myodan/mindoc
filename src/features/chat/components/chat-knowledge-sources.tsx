@@ -15,7 +15,7 @@ import {
 } from "~/components/ui/sheet";
 import { useIsMobile } from "~/hooks/use-mobile";
 
-import { api } from "../../../../convex/_generated/api.js";
+import { api } from "../../../convex/_generated/api.js";
 import * as m from "../../../paraglide/messages.js";
 
 type SourceResult = NonNullable<FunctionReturnType<typeof api.chat.knowledgeSources>>;

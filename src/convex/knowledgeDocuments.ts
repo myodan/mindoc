@@ -8,14 +8,11 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { MAX_FILE_BYTES } from "./attachmentConfig";
 import { readableCollection, requireAdmin, writeKnowledgeAudit } from "./knowledgeAccess";
-import schema, {
-  knowledgeChunkContent,
-  knowledgeEmbeddingDimensions,
-  knowledgeFormat,
-} from "./schema";
+import { KNOWLEDGE_EMBEDDING_DIMENSIONS, MAX_KNOWLEDGE_CHUNKS } from "./knowledgeConfig";
+import { addKnowledgeRagEntry, deleteKnowledgeRagEntry } from "./knowledgeRag";
+import schema, { knowledgeChunkContent, knowledgeFormat } from "./schema";
 
 // Match the parser's output limits without importing its Node-only dependencies.
-const MAX_INDEX_CHUNKS = 160;
 const MAX_CHUNK_CODE_UNITS = 2400;
 const MAX_SECTION_CODE_UNITS = 401;
 const MAX_PDF_PAGES = 160;
@@ -159,26 +156,26 @@ async function cancelPending(ctx: MutationCtx, document: KnowledgeDocument, canc
 async function retirePublishedChunks(ctx: MutationCtx, document: KnowledgeDocument) {
   const versionId = document.publishedVersionId;
   if (!versionId) return;
+  const version = await ctx.db.get("knowledgeVersions", versionId);
+  if (version?.ragEntryId) {
+    await deleteKnowledgeRagEntry(ctx, version.ragEntryId);
+    await ctx.db.patch("knowledgeVersions", versionId, { ragEntryId: undefined });
+  }
   // There is only one active version. Historical versions are already inactive,
   // so retirement never scans or writes across the document's history.
   const chunks = await ctx.db
     .query("knowledgeChunks")
     .withIndex("by_versionId_and_ordinal", (q) => q.eq("versionId", versionId))
-    .take(MAX_INDEX_CHUNKS + 1);
+    .take(MAX_KNOWLEDGE_CHUNKS + 1);
   if (
-    chunks.length > MAX_INDEX_CHUNKS ||
+    chunks.length > MAX_KNOWLEDGE_CHUNKS ||
     chunks.some(
       (chunk) => chunk.documentId !== document._id || chunk.collectionId !== document.collectionId,
     )
   )
     throw new ConvexError(INDEX_FAILED);
   await Promise.all(
-    chunks.map((chunk) =>
-      ctx.db.patch("knowledgeChunks", chunk._id, {
-        active: false,
-        activeScope: "inactive",
-      }),
-    ),
+    chunks.map((chunk) => ctx.db.patch("knowledgeChunks", chunk._id, { active: false })),
   );
 }
 
@@ -479,7 +476,7 @@ export const publishVersion = internalMutation({
     if (pending?.version.status !== "processing") return false;
     if (
       chunks.length === 0 ||
-      chunks.length > MAX_INDEX_CHUNKS ||
+      chunks.length > MAX_KNOWLEDGE_CHUNKS ||
       chunks.some(
         (chunk, ordinal) =>
           chunk.ordinal !== ordinal ||
@@ -488,7 +485,7 @@ export const publishVersion = internalMutation({
           (chunk.section !== undefined && chunk.section.length > MAX_SECTION_CODE_UNITS) ||
           (chunk.page !== undefined &&
             (!Number.isSafeInteger(chunk.page) || chunk.page < 1 || chunk.page > MAX_PDF_PAGES)) ||
-          chunk.embedding.length !== knowledgeEmbeddingDimensions ||
+          chunk.embedding.length !== KNOWLEDGE_EMBEDDING_DIMENSIONS ||
           !chunk.embedding.every(Number.isFinite),
       )
     )
@@ -496,23 +493,25 @@ export const publishVersion = internalMutation({
 
     const { document } = pending;
     await retirePublishedChunks(ctx, document);
-    await Promise.all(
-      chunks.map((chunk) =>
-        ctx.db.insert("knowledgeChunks", {
+    const indexed = await Promise.all(
+      chunks.map(async ({ embedding, ...chunk }) => {
+        const chunkId = await ctx.db.insert("knowledgeChunks", {
           ...chunk,
           collectionId: document.collectionId,
           documentId: document._id,
           versionId,
           active: true,
-          activeScope: document.collectionId,
           searchText: (chunk.section ? `${chunk.section}\n${chunk.text}` : chunk.text).normalize(
             "NFC",
           ),
-        }),
-      ),
+        });
+        return { chunkId, text: chunk.text, embedding };
+      }),
     );
+    const ragEntryId = await addKnowledgeRagEntry(ctx, document.collectionId, versionId, indexed);
     await ctx.db.patch("knowledgeVersions", versionId, {
       status: "ready",
+      ragEntryId,
       error: undefined,
       jobId: undefined,
     });

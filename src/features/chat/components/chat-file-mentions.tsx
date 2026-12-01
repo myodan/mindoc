@@ -7,7 +7,7 @@ import { Command, CommandGroup, CommandItem, CommandList } from "~/components/ui
 import { InputGroupTextarea } from "~/components/ui/input-group";
 import { Popover, PopoverContent } from "~/components/ui/popover";
 
-import { api } from "../../../../convex/_generated/api.js";
+import { api } from "../../../convex/_generated/api.js";
 import * as m from "../../../paraglide/messages.js";
 import { formatFileSize } from "../../files/components/user-files.js";
 import type { FileChoice } from "../../files/components/user-files.js";

@@ -16,7 +16,7 @@ import {
 } from "~/components/ui/empty";
 import { Spinner } from "~/components/ui/spinner";
 
-import { api } from "../../../../convex/_generated/api.js";
+import { api } from "../../../convex/_generated/api.js";
 import * as m from "../../../paraglide/messages.js";
 import { getLocale } from "../../../paraglide/runtime.js";
 

@@ -26,8 +26,8 @@ import {
 import { Progress, ProgressLabel } from "~/components/ui/progress";
 import { Spinner } from "~/components/ui/spinner";
 
-import { api } from "../../convex/_generated/api";
-import { MAX_FILE_BYTES } from "../../convex/attachmentConfig";
+import { api } from "../convex/_generated/api";
+import { MAX_FILE_BYTES } from "../convex/attachmentConfig";
 import {
   FileDownloadButton,
   UploadFileButton,

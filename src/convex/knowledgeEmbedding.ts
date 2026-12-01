@@ -1,14 +1,16 @@
 "use node";
 
-import { env } from "./_generated/server";
-import { knowledgeEmbeddingDimensions } from "./schema";
+import {
+  KNOWLEDGE_EMBEDDING_DIMENSIONS,
+  KNOWLEDGE_EMBEDDING_MODEL,
+  MAX_KNOWLEDGE_CHUNKS,
+} from "./knowledgeConfig";
+import { readOpenAIEnv } from "./openaiEnv";
 
-const MODEL = "text-embedding-3-small";
 const MAX_INPUT_BYTES = 8192;
 // In the worst case each UTF-8 byte is a token. At 32 inputs the request
 // stays below OpenAI's 300,000-token aggregate embedding limit.
 const BATCH_SIZE = 32;
-const MAX_INPUTS = 160;
 const EMBEDDING_TIMEOUT_MS = 60_000;
 const EMBEDDING_FAILURE = "Could not generate knowledge embeddings.";
 
@@ -16,7 +18,7 @@ const utf8Encoder = new TextEncoder();
 const inputByteBuffer = new Uint8Array(MAX_INPUT_BYTES);
 
 export function knowledgeModelConfigured(): boolean {
-  return Boolean(env.OPENAI_API_KEY?.trim());
+  return Boolean(readOpenAIEnv("OPENAI_API_KEY"));
 }
 
 export async function embedKnowledgeTexts(
@@ -24,12 +26,12 @@ export async function embedKnowledgeTexts(
   abortSignal?: AbortSignal,
 ): Promise<Array<Array<number>>> {
   if (texts.length === 0) return [];
-  const apiKey = env.OPENAI_API_KEY?.trim();
+  const apiKey = readOpenAIEnv("OPENAI_API_KEY");
   if (!apiKey) {
     throw new Error("OpenAI is not configured for knowledge embeddings.");
   }
   if (
-    texts.length > MAX_INPUTS ||
+    texts.length > MAX_KNOWLEDGE_CHUNKS ||
     // A partial read means the UTF-8 encoding did not fit the byte budget.
     texts.some(
       (text) => utf8Encoder.encodeInto(text, inputByteBuffer).read !== text.length || !text.trim(),
@@ -38,7 +40,7 @@ export async function embedKnowledgeTexts(
     throw new Error(EMBEDDING_FAILURE);
 
   try {
-    const baseUrl = (env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(
+    const baseUrl = (readOpenAIEnv("OPENAI_BASE_URL") || "https://api.openai.com/v1").replace(
       /\/+$/,
       "",
     );
@@ -61,9 +63,9 @@ export async function embedKnowledgeTexts(
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: MODEL,
+          model: KNOWLEDGE_EMBEDDING_MODEL,
           input,
-          dimensions: knowledgeEmbeddingDimensions,
+          dimensions: KNOWLEDGE_EMBEDDING_DIMENSIONS,
           encoding_format: "float",
         }),
         // Document text must not be forwarded to a different destination.
@@ -93,7 +95,7 @@ export async function embedKnowledgeTexts(
           index >= input.length ||
           embeddings[offset + index] ||
           !Array.isArray(embedding) ||
-          embedding.length !== knowledgeEmbeddingDimensions ||
+          embedding.length !== KNOWLEDGE_EMBEDDING_DIMENSIONS ||
           !embedding.every(
             (component: unknown) => typeof component === "number" && Number.isFinite(component),
           )

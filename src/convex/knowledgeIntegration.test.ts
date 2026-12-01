@@ -2,19 +2,22 @@
 import { register as registerAgent } from "@convex-dev/agent/test";
 import { registerUsername } from "@convex-dev/auth/components/username/test";
 import { registerCore, sessionIdentity } from "@convex-dev/auth/test";
+import { register as registerRag } from "@convex-dev/rag/test";
 import { convexTest } from "convex-test";
 import { createFunctionHandle } from "convex/server";
 import type { FunctionArgs, GenericDatabaseWriter, SystemDataModel } from "convex/server";
 import { v } from "convex/values";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
-import { parseChatUiSpec } from "../src/features/chat/lib/chat-ui-catalog";
-import { readSavedChatUi } from "../src/features/chat/lib/chat-ui-history";
+import { parseChatUiSpec } from "../features/chat/lib/chat-ui-catalog";
+import { readSavedChatUi } from "../features/chat/lib/chat-ui-history";
 import { api, components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalAction } from "./_generated/server";
 import { DEFAULT_CHAT_MODEL } from "./chatConfig";
-import schema, { chatModelSettings, knowledgeEmbeddingDimensions } from "./schema";
+import { KNOWLEDGE_EMBEDDING_DIMENSIONS, MAX_KNOWLEDGE_CHUNKS } from "./knowledgeConfig";
+import { retrieveKnowledge } from "./knowledgeRetrieval";
+import schema, { chatModelSettings } from "./schema";
 
 const modules = import.meta.glob(["./**/*.ts", "./_generated/*.js", "!./**/*.test.ts"]);
 const cloudUrl = "https://knowledge-test.convex.cloud";
@@ -24,7 +27,26 @@ const documents = api.knowledgeDocuments;
 const search = api.knowledgeSearch;
 const chat = api.chat;
 const indexing = internal.knowledgeDocuments;
-const embedding = Array.from({ length: knowledgeEmbeddingDimensions }, (_, i) => (i === 0 ? 1 : 0));
+const embedding = Array.from({ length: KNOWLEDGE_EMBEDDING_DIMENSIONS }, (_, i) =>
+  i === 0 ? 1 : 0,
+);
+const orthogonalEmbedding = Array.from({ length: KNOWLEDGE_EMBEDDING_DIMENSIONS }, (_, i) =>
+  i === 1 ? 1 : 0,
+);
+
+function stubQueryEmbeddings(getVector: (question: string) => Array<number>) {
+  const base = "https://search-test.example/v1";
+  vi.stubEnv("OPENAI_API_KEY", "fixture-key");
+  vi.stubEnv("OPENAI_BASE_URL", base);
+  const fetch = vi.fn((url: string | URL, init: RequestInit) => {
+    expect(String(url)).toBe(`${base}/embeddings`);
+    const { input } = JSON.parse(String(init.body));
+    expect(input).toHaveLength(1);
+    return Promise.resolve(Response.json({ data: [{ index: 0, embedding: getVector(input[0]) }] }));
+  });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+}
 
 function uiPatch(path: string, value: unknown, op = "add") {
   return JSON.stringify({ op, path, value });
@@ -58,6 +80,7 @@ async function setup(testModules = modules) {
   registerCore(t);
   registerUsername(t);
   registerAgent(t);
+  registerRag(t);
 
   // Use real Auth sessions without invoking the password hasher in Vite.
   async function createAccount(username: string) {
@@ -86,8 +109,7 @@ async function setup(testModules = modules) {
     return { identity, userId: viewer.userId };
   }
 
-  const { identity: admin, userId: adminId } = await createAccount("first-admin");
-  await t.mutation(internal.knowledgeAccess.bootstrap, { userId: adminId });
+  const { identity: admin } = await createAccount("first-admin");
   const { identity: employee, userId: employeeId } = await createAccount("other-account");
   await admin.mutation(access.setStaffRole, { userId: employeeId, role: "employee" });
   const groupId = await admin.mutation(access.createGroup, { name: "Operations" });
@@ -121,25 +143,29 @@ async function setup(testModules = modules) {
     return { documentId, versionId: document.pendingVersionId, content, text };
   }
 
-  const publish = ({ versionId, text }: { versionId: Id<"knowledgeVersions">; text: string }) =>
+  const publish = (
+    { versionId, text }: { versionId: Id<"knowledgeVersions">; text: string },
+    vector: Array<number> = embedding,
+  ) =>
     t.mutation(indexing.publishVersion, {
       versionId,
-      chunks: [{ ordinal: 0, text, section: "Policy", embedding }],
+      chunks: [{ ordinal: 0, text, section: "Policy", embedding: vector }],
     });
 
-  async function completeIndex(version: Parameters<typeof publish>[0]) {
+  async function completeIndex(version: Parameters<typeof publish>[0], vector?: Array<number>) {
     expect(await t.mutation(indexing.claimVersion, { versionId: version.versionId })).toMatchObject(
       {
         format: "markdown",
       },
     );
-    expect(await publish(version)).toBe(true);
+    expect(await publish(version, vector)).toBe(true);
   }
 
   return {
     t,
     admin,
     employee,
+    employeeId,
     setMembership,
     collectionId,
     otherCollectionId,
@@ -148,6 +174,42 @@ async function setup(testModules = modules) {
     completeIndex,
   };
 }
+
+test("loads the model catalog after a warm Node worker receives a new environment", async () => {
+  const { admin } = await setup();
+  await expect(admin.action(api.chatGeneration.listModels, {})).rejects.toThrow(
+    "OpenAI is not configured.",
+  );
+
+  const previousEnv = Object.getOwnPropertyDescriptor(process, "env");
+  if (!previousEnv) throw new Error("Expected the Node process.env property.");
+  const baseUrl = "https://model-catalog.example/v1";
+  vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (
+      request.url !== `${baseUrl}/models` ||
+      request.headers.get("Authorization") !== "Bearer test-key"
+    ) {
+      return Promise.resolve(new Response(null, { status: 401 }));
+    }
+    const data = ["gpt-6.1-terra", "gpt-6.2-astra", "gpt-6.2-sol", DEFAULT_CHAT_MODEL].map(
+      (id) => ({ id }),
+    );
+    return Promise.resolve(Response.json({ data }));
+  });
+  try {
+    Object.defineProperty(process, "env", {
+      ...previousEnv,
+      value: { ...previousEnv.value, OPENAI_API_KEY: "test-key", OPENAI_BASE_URL: baseUrl },
+    });
+    await expect(admin.action(api.chatGeneration.listModels, {})).resolves.toMatchObject({
+      chatModels: [{ id: DEFAULT_CHAT_MODEL }, { id: "gpt-6.1-terra" }, { id: "gpt-6.2-sol" }],
+      stale: false,
+    });
+  } finally {
+    Object.defineProperty(process, "env", previousEnv);
+  }
+});
 
 test("only the owner can rename or delete a chat, even while generation is queued", async () => {
   const { t, employee, admin } = await setup();
@@ -241,7 +303,10 @@ function textStream(
               status: "completed",
               action: {
                 type: "search",
-                sources: [{ type: "url", url: sourceUrl }, { type: "url", url: "https://other.example/" }],
+                sources: [
+                  { type: "url", url: sourceUrl },
+                  { type: "url", url: "https://other.example/" },
+                ],
               },
             },
           },
@@ -587,8 +652,9 @@ test.each(["Choose a date.", ""])(
     });
     const saved = await employee.query(chat.surfaceReply, slot);
     expect(saved?.updates.map((update) => JSON.parse(update))).toEqual([submission]);
-    expect(saved && readSavedChatUi(saved.messagesJson, saved.updates)?.state?.submission)
-      .toEqual({ date: "2027-02-20" });
+    expect(saved && readSavedChatUi(saved.messagesJson, saved.updates)?.state?.submission).toEqual({
+      date: "2027-02-20",
+    });
     expect((await employee.query(chat.listMessages, { threadId, paginationOpts })).page).toEqual(
       page,
     );
@@ -663,11 +729,61 @@ test("registered knowledge is discoverable and downloadable only after publicati
   expect(await t.query(internal.knowledgeSearch.hydrateAcrossCollections, scope)).toEqual([]);
 });
 
+test("chat retrieval finds title-only and semantic-only matches without leaking restricted evidence", async () => {
+  const { t, admin, employeeId, collectionId, otherCollectionId, registerVersion, setMembership } =
+    await setup();
+  const version = await registerVersion({
+    title: "Incident response",
+    filename: "incident.md",
+    text: "Page the duty manager.",
+  });
+  await t.mutation(indexing.claimVersion, { versionId: version.versionId });
+  expect(
+    await t.mutation(indexing.publishVersion, {
+      versionId: version.versionId,
+      chunks: Array.from({ length: MAX_KNOWLEDGE_CHUNKS }, (_, ordinal) => ({
+        ordinal,
+        text: ordinal === MAX_KNOWLEDGE_CHUNKS - 1 ? "Contact the backup lead." : version.text,
+        embedding: ordinal === MAX_KNOWLEDGE_CHUNKS - 1 ? embedding : orthogonalEmbedding,
+      })),
+    }),
+  ).toBe(true);
+
+  const retrieve = (question: string, scope?: Id<"knowledgeCollections">) =>
+    t.action((ctx) =>
+      retrieveKnowledge(
+        ctx,
+        { userId: employeeId, collectionId: scope, question },
+        new AbortController().signal,
+      ),
+    );
+  expect(await retrieve("incident", collectionId)).toMatchObject([
+    { versionId: version.versionId, text: version.text },
+  ]);
+
+  const embeddingFetch = stubQueryEmbeddings(() => embedding);
+  const question = "contingency escalation";
+  expect(await retrieve(question)).toMatchObject([
+    { versionId: version.versionId, text: "Contact the backup lead." },
+  ]);
+  expect(embeddingFetch).toHaveBeenCalledTimes(1);
+  expect(await retrieve(question, otherCollectionId)).toEqual([]);
+  await setMembership(false);
+  embeddingFetch.mockClear();
+  expect(await retrieve(question, collectionId)).toEqual([]);
+  expect(embeddingFetch).not.toHaveBeenCalled();
+  expect(await retrieve(question)).toEqual([]);
+  await setMembership(true);
+  await admin.mutation(documents.withdraw, { documentId: version.documentId });
+  expect(await retrieve(question, collectionId)).toEqual([]);
+});
+
 test("replacement retains the live revision through failure and withdrawal rejects stale publication", async () => {
   const {
     t,
     admin,
     employee,
+    employeeId,
     setMembership,
     collectionId,
     registerVersion,
@@ -691,6 +807,15 @@ test("replacement retains the live revision through failure and withdrawal rejec
   const browse = () => employee.query(search.browse, { collectionId, paginationOpts });
   const find = (text: string) => employee.query(search.find, { collectionId, text });
   const archived = { documentId, versionId: first.versionId };
+  const byMeaning = (question: string) =>
+    t.action((ctx) =>
+      retrieveKnowledge(
+        ctx,
+        { userId: employeeId, collectionId, question },
+        new AbortController().signal,
+      ),
+    );
+  stubQueryEmbeddings((question) => (question === "previous" ? embedding : orthogonalEmbedding));
 
   expect((await browse()).page).toEqual([{ _id: documentId, title, number: 1 }]);
   expect(await find("willow")).toEqual([]);
@@ -715,11 +840,14 @@ test("replacement retains the live revision through failure and withdrawal rejec
     version: { _id: first.versionId },
   });
   expect(await find("juniper")).toEqual([{ _id: documentId, title, number: 1 }]);
+  expect(await byMeaning("previous")).toMatchObject([{ versionId: first.versionId }]);
 
   await admin.mutation(documents.retry, { documentId });
-  await completeIndex(second);
+  await completeIndex(second, orthogonalEmbedding);
   expect(await find("juniper")).toEqual([]);
   expect(await find("willow")).toEqual([{ _id: documentId, title, number: 2 }]);
+  expect(await byMeaning("previous")).toEqual([]);
+  expect(await byMeaning("latest")).toMatchObject([{ versionId: second.versionId }]);
   expect(await employee.query(search.detail, archived)).toMatchObject({
     version: { _id: first.versionId, number: 1 },
     currentVersion: { _id: second.versionId, number: 2 },
@@ -749,6 +877,7 @@ test("replacement retains the live revision through failure and withdrawal rejec
   expect((await browse()).page).toEqual([]);
   expect(await find("willow")).toEqual([]);
   expect(await find("aspen")).toEqual([]);
+  expect(await byMeaning("latest")).toEqual([]);
   expect(await employee.query(search.detail, { documentId })).toBeNull();
   expect(await employee.query(search.detail, archived)).toBeNull();
   await expect(employee.action(search.download, archived)).rejects.toThrow(

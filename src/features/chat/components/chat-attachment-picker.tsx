@@ -15,8 +15,8 @@ import { InputGroupButton } from "~/components/ui/input-group";
 import { Separator } from "~/components/ui/separator";
 import { Spinner } from "~/components/ui/spinner";
 
-import { api } from "../../../../convex/_generated/api.js";
-import { MAX_CONTEXT_FILE_BYTES, MAX_FILE_BYTES } from "../../../../convex/attachmentConfig.js";
+import { api } from "../../../convex/_generated/api.js";
+import { MAX_CONTEXT_FILE_BYTES, MAX_FILE_BYTES } from "../../../convex/attachmentConfig.js";
 import * as m from "../../../paraglide/messages.js";
 import { UploadFileButton, formatFileSize } from "../../files/components/user-files.js";
 import type { FileChoice } from "../../files/components/user-files.js";

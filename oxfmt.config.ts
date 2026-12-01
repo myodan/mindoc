@@ -6,7 +6,7 @@ export default defineConfig({
   ignorePatterns: [
     ".agents/skills/**",
     ".claude/skills/**",
-    "convex/_generated/**",
+    "src/convex/_generated/**",
     "src/route-tree.gen.ts",
     "src/paraglide/**",
   ],

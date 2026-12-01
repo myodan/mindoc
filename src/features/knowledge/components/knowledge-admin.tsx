@@ -39,8 +39,8 @@ import { Spinner } from "~/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { fileErrorMessage, formatFileSize } from "~/features/files/components/user-files";
 
-import { api } from "../../../../convex/_generated/api.js";
-import type { Doc, Id } from "../../../../convex/_generated/dataModel.js";
+import { api } from "../../../convex/_generated/api.js";
+import type { Doc, Id } from "../../../convex/_generated/dataModel.js";
 import * as m from "../../../paraglide/messages.js";
 import { getLocale } from "../../../paraglide/runtime.js";
 import { CollectionSettings, GroupSettings, StaffSettings } from "./knowledge-admin-access.js";
@@ -548,7 +548,7 @@ function Documents({ collectionId }: { collectionId: Id<"knowledgeCollections"> 
 }
 
 const eventNames: Record<Doc<"knowledgeAudit">["kind"], () => string> = {
-  bootstrap: m.frosty_lime_falcon,
+  first_admin_granted: m.frosty_lime_falcon,
   staff_changed: m.golden_pepper_marten,
   staff_profile_changed: m.rusty_fig_seal,
   group_created: m.mild_hazel_salmon,

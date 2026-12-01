@@ -45,8 +45,8 @@ import {
   SelectValue,
 } from "~/components/ui/select";
 
-import { api } from "../../../../convex/_generated/api.js";
-import type { Id } from "../../../../convex/_generated/dataModel.js";
+import { api } from "../../../convex/_generated/api.js";
+import type { Id } from "../../../convex/_generated/dataModel.js";
 import * as m from "../../../paraglide/messages.js";
 import { fileErrorMessage } from "../../files/components/user-files.js";
 import {

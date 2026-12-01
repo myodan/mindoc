@@ -32,8 +32,8 @@ import {
 } from "~/components/ui/select";
 import { Spinner } from "~/components/ui/spinner";
 
-import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
+import { api } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
 import { KnowledgeDocument } from "../features/knowledge/components/knowledge-document.js";
 import * as m from "../paraglide/messages.js";
 import { getLocale } from "../paraglide/runtime.js";

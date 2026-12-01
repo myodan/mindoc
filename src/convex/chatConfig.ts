@@ -1,7 +1,7 @@
 export const DEFAULT_CHAT_MODEL = "gpt-6-luna";
 
 export function isAllowedChatModel(id: string) {
-  return /^(?:gpt-6\.2-(?:astra|sol)|gpt-6\.1-terra|gpt-6-luna)$/.test(id);
+  return id === DEFAULT_CHAT_MODEL || id === "gpt-6.1-terra" || id === "gpt-6.2-sol";
 }
 export const MAX_PROMPT_LENGTH = 8_000;
 

@@ -14,8 +14,9 @@ import { SaxesParser } from "saxes";
 import type { SaxesTagNS } from "saxes";
 import { VerbosityLevel, getDocument } from "unpdf/pdfjs";
 
+import { MAX_KNOWLEDGE_CHUNKS } from "./knowledgeConfig";
+
 export const MAX_KNOWLEDGE_FILE_BYTES = 5 * 1024 * 1024;
-export const MAX_KNOWLEDGE_CHUNKS = 160;
 
 const CHUNK_CHARACTERS = 1200;
 const SECTION_CHARACTERS = 200;

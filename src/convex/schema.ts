@@ -34,7 +34,6 @@ export const knowledgeVersionStatus = v.union(
   v.literal("ready"),
   v.literal("failed"),
 );
-export const knowledgeEmbeddingDimensions = 1536;
 export const knowledgeChunkContent = v.object({
   ordinal: v.number(),
   text: v.string(),
@@ -42,7 +41,7 @@ export const knowledgeChunkContent = v.object({
   section: v.optional(v.string()),
 });
 export const knowledgeAuditKind = v.union(
-  v.literal("bootstrap"),
+  v.literal("first_admin_granted"),
   v.literal("staff_changed"),
   v.literal("staff_profile_changed"),
   v.literal("group_created"),
@@ -183,27 +182,20 @@ export default defineSchema({
     status: knowledgeVersionStatus,
     error: v.optional(v.string()),
     jobId: v.optional(v.id("_scheduled_functions")),
+    ragEntryId: v.optional(v.string()),
   }).index("by_documentId_and_number", ["documentId", "number"]),
   knowledgeChunks: defineTable({
     collectionId: v.id("knowledgeCollections"),
     documentId: v.id("knowledgeDocuments"),
     versionId: v.id("knowledgeVersions"),
     active: v.boolean(),
-    // One equality must filter both collection and active state in vector search.
-    activeScope: v.string(),
     searchText: v.string(),
-    embedding: v.array(v.float64()),
     ...knowledgeChunkContent.fields,
   })
     .index("by_versionId_and_ordinal", ["versionId", "ordinal"])
     .searchIndex("search_text", {
       searchField: "searchText",
       filterFields: ["collectionId", "active"],
-    })
-    .vectorIndex("by_embedding", {
-      vectorField: "embedding",
-      dimensions: knowledgeEmbeddingDimensions,
-      filterFields: ["activeScope"],
     }),
   knowledgeAnswers: defineTable({
     threadId: v.id("chatThreads"),
@@ -225,7 +217,5 @@ export default defineSchema({
     subjectId: v.optional(v.id("users")),
     groupId: v.optional(v.id("knowledgeGroups")),
     at: v.number(),
-  })
-    .index("by_at", ["at"])
-    .index("by_kind", ["kind"]),
+  }).index("by_at", ["at"]),
 });

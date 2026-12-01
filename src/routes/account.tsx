@@ -22,7 +22,7 @@ import { Input } from "~/components/ui/input";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Spinner } from "~/components/ui/spinner";
 
-import { api } from "../../convex/_generated/api.js";
+import { api } from "../convex/_generated/api.js";
 import * as m from "../paraglide/messages.js";
 
 export const Route = createFileRoute("/account")({

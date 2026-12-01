@@ -15,8 +15,8 @@ import {
 } from "~/components/ui/combobox";
 import { Field, FieldLabel } from "~/components/ui/field";
 
-import { api } from "../../../../convex/_generated/api.js";
-import type { Id } from "../../../../convex/_generated/dataModel.js";
+import { api } from "../../../convex/_generated/api.js";
+import type { Id } from "../../../convex/_generated/dataModel.js";
 import * as m from "../../../paraglide/messages.js";
 
 export type Group = { _id: Id<"knowledgeGroups">; name: string };

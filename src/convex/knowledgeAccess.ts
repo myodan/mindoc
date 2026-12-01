@@ -5,7 +5,7 @@ import { ConvexError, v } from "convex/values";
 
 import { components } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { knowledgeCollectionPolicy, knowledgeRole } from "./schema";
 
@@ -583,28 +583,6 @@ export const setGroupMember = mutation({
       subjectId: userId,
       groupId,
     });
-    return null;
-  },
-});
-
-// Deployment operators must confirm control of the intended account over a
-// trusted channel and verify its actual users row ID before running this.
-// A self-selected username is not proof of identity or employment.
-export const bootstrap = internalMutation({
-  args: { userId: v.id("users") },
-  returns: v.null(),
-  handler: async (ctx, { userId }) => {
-    if (await adminRange(ctx).first())
-      throw new ConvexError("A knowledge administrator already exists.");
-    const priorBootstrap = await ctx.db
-      .query("knowledgeAudit")
-      .withIndex("by_kind", (q) => q.eq("kind", "bootstrap"))
-      .first();
-    if (priorBootstrap)
-      throw new ConvexError("Knowledge administrator bootstrap has already been used.");
-    if (!(await ctx.db.get("users", userId))) throw new ConvexError("User not found.");
-    await ctx.db.patch("users", userId, { knowledgeRole: "admin" });
-    await writeKnowledgeAudit(ctx, { kind: "bootstrap", subjectId: userId });
     return null;
   },
 });

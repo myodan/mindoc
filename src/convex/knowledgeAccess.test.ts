@@ -57,7 +57,6 @@ async function setup() {
   }
 
   const { identity: admin, userId: adminId } = await createAccount("first-admin");
-  await t.mutation(internal.knowledgeAccess.bootstrap, { userId: adminId });
   const { identity: employee, userId: employeeId } = await createAccount("other-account");
   return { t, admin, adminId, employee, employeeId };
 }
@@ -214,11 +213,13 @@ test("restricted access accepts any selected department or a direct grant, but s
   expect(await t.query(knowledge.collections)).toEqual([]);
 });
 
-test("bootstrap is single-use and only a different remaining admin allows demotion", async () => {
+test("only the first signup is granted admin access; the last admin cannot be demoted", async () => {
   const { t, admin, adminId, employee, employeeId } = await setup();
-  await expect(
-    t.mutation(internal.knowledgeAccess.bootstrap, { userId: employeeId }),
-  ).rejects.toThrow(/already exists/i);
+  expect(await admin.query(knowledge.access)).toEqual({ userId: adminId, role: "admin" });
+  expect(await employee.query(knowledge.access)).toEqual({ userId: employeeId, role: null });
+  await expect(employee.mutation(knowledge.createGroup, { name: "Unauthorized" })).rejects.toThrow(
+    /administrator/i,
+  );
   await expect(
     admin.mutation(knowledge.setStaffRole, { userId: adminId, role: "employee" }),
   ).rejects.toThrow(/last knowledge administrator/i);
@@ -233,15 +234,10 @@ test("bootstrap is single-use and only a different remaining admin allows demoti
     employee.mutation(knowledge.setStaffRole, { userId: employeeId, role: null }),
   ).rejects.toThrow(/last knowledge administrator/i);
   expect(await t.run((ctx) => ctx.db.query("knowledgeAudit").take(10))).toMatchObject([
-    { kind: "bootstrap", subjectId: adminId },
+    { kind: "first_admin_granted", subjectId: adminId },
     { kind: "staff_changed", actorId: adminId, subjectId: employeeId },
     { kind: "staff_changed", actorId: adminId, subjectId: adminId },
   ]);
-  // Simulate an out-of-band role edit; bootstrap must not become available again.
-  await t.run((ctx) => ctx.db.patch("users", employeeId, { knowledgeRole: undefined }));
-  await expect(t.mutation(internal.knowledgeAccess.bootstrap, { userId: adminId })).rejects.toThrow(
-    /already been used/i,
-  );
 });
 
 test("catalogs enforce their cap and return all 100 authorized collections", async () => {

@@ -24,7 +24,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 
-import { api } from "../../../../convex/_generated/api.js";
+import { api } from "../../../convex/_generated/api.js";
 import * as m from "../../../paraglide/messages.js";
 
 type AuthError = Extract<

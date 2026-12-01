@@ -72,11 +72,11 @@ import {
 import { Spinner } from "~/components/ui/spinner";
 import { chatHighlightCss, chatHighlighter } from "~/features/chat/lib/chat-highlight.js";
 
-import { api } from "../../../../convex/_generated/api.js";
-import { attachmentIdFromUrl } from "../../../../convex/attachmentConfig.js";
-import { MAX_PROMPT_LENGTH } from "../../../../convex/chatConfig.js";
-import type { ReasoningEffort } from "../../../../convex/chatConfig.js";
-import type { OpenAIModelList } from "../../../../convex/chatGeneration.js";
+import { api } from "../../../convex/_generated/api.js";
+import { attachmentIdFromUrl } from "../../../convex/attachmentConfig.js";
+import { MAX_PROMPT_LENGTH } from "../../../convex/chatConfig.js";
+import type { ReasoningEffort } from "../../../convex/chatConfig.js";
+import type { OpenAIModelList } from "../../../convex/chatGeneration.js";
 import * as m from "../../../paraglide/messages.js";
 import { FileDownloadButton } from "../../files/components/user-files.js";
 import type { FileChoice } from "../../files/components/user-files.js";

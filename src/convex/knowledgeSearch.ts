@@ -13,6 +13,7 @@ import {
   readableVersion,
   viewer,
 } from "./knowledgeAccess";
+import { MAX_KNOWLEDGE_CHUNKS } from "./knowledgeConfig";
 import schema, { knowledgeChunkContent, knowledgeFormat } from "./schema";
 
 const MAX_PAGE_SIZE = 100;
@@ -20,9 +21,8 @@ const MAX_PAGE_ROWS = 2 * MAX_PAGE_SIZE;
 const MAX_FIND_LENGTH = 256;
 const MAX_FIND_RESULTS = 20;
 const MAX_LEXICAL_CANDIDATES = 32;
+const MAX_LEXICAL_TITLE_CANDIDATES = 8;
 const MAX_HYDRATE_CANDIDATES = 64;
-// Match the ingestion bounds without loading the Node-only parser in V8.
-const MAX_PREVIEW_CHUNKS = 160;
 const MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024;
 const MAX_SEARCH_TERMS = 16;
 const MAX_TERM_BYTES_EXCLUSIVE = 32;
@@ -156,21 +156,30 @@ function publicationLoader(ctx: QueryCtx, collectionId: Id<"knowledgeCollections
 }
 
 function chunkIsActive(chunk: Chunk, collectionId: Id<"knowledgeCollections">) {
-  return chunk.collectionId === collectionId && chunk.active && chunk.activeScope === collectionId;
+  return chunk.active && chunk.collectionId === collectionId;
 }
 
-async function matchingChunks(
+function matchingTitles(
   ctx: QueryCtx,
   collectionId: Id<"knowledgeCollections">,
   text: string,
+  limit: number,
 ) {
-  const matches = await ctx.db
+  return ctx.db
+    .query("knowledgeDocuments")
+    .withSearchIndex("search_title", (q) =>
+      q.search("title", text).eq("collectionId", collectionId).eq("searchable", true),
+    )
+    .take(limit);
+}
+
+function matchingChunks(ctx: QueryCtx, collectionId: Id<"knowledgeCollections">, text: string) {
+  return ctx.db
     .query("knowledgeChunks")
     .withSearchIndex("search_text", (q) =>
       q.search("searchText", text).eq("collectionId", collectionId).eq("active", true),
     )
     .take(MAX_LEXICAL_CANDIDATES);
-  return matches.filter((chunk) => chunkIsActive(chunk, collectionId));
 }
 
 function summary({ document, version }: Publication) {
@@ -230,12 +239,7 @@ export const find = query({
     if (!terms || !(await readableCollection(ctx, await viewer(ctx), collectionId))) return [];
 
     const [titles, chunks] = await Promise.all([
-      ctx.db
-        .query("knowledgeDocuments")
-        .withSearchIndex("search_title", (q) =>
-          q.search("title", terms).eq("collectionId", collectionId).eq("searchable", true),
-        )
-        .take(MAX_LEXICAL_CANDIDATES),
+      matchingTitles(ctx, collectionId, terms, MAX_LEXICAL_CANDIDATES),
       matchingChunks(ctx, collectionId, terms),
     ]);
     const load = publicationLoader(ctx, collectionId);
@@ -303,8 +307,8 @@ export const detail = query({
     const chunks = await ctx.db
       .query("knowledgeChunks")
       .withIndex("by_versionId_and_ordinal", (q) => q.eq("versionId", version._id))
-      .take(MAX_PREVIEW_CHUNKS + 1);
-    if (chunks.length > MAX_PREVIEW_CHUNKS) return null;
+      .take(MAX_KNOWLEDGE_CHUNKS + 1);
+    if (chunks.length > MAX_KNOWLEDGE_CHUNKS) return null;
     return {
       _id: document._id,
       title: document.title,
@@ -403,8 +407,33 @@ export const lexical = internalQuery({
     if (question.length > MAX_PROMPT_LENGTH) return [];
     const terms = searchTerms(question, true);
     if (!terms) return [];
-    const chunks = await matchingChunks(ctx, collectionId, terms);
-    return chunks.map((chunk) => chunk._id);
+    const [chunks, titles] = await Promise.all([
+      matchingChunks(ctx, collectionId, terms),
+      matchingTitles(ctx, collectionId, terms, MAX_LEXICAL_TITLE_CANDIDATES),
+    ]);
+    const bodyDocuments = new Set(chunks.map(({ documentId }) => documentId));
+    // If only the title matched, use the opening passage as evidence. Prefer an
+    // actual matching passage when the same document also appears in body search.
+    const titleChunks = await Promise.all(
+      titles.map(async (document) => {
+        if (bodyDocuments.has(document._id)) return null;
+        const version = await publishedVersion(ctx, document);
+        if (!version) return null;
+        return ctx.db
+          .query("knowledgeChunks")
+          .withIndex("by_versionId_and_ordinal", (q) => q.eq("versionId", version._id))
+          .first();
+      }),
+    );
+    const ids: Array<Id<"knowledgeChunks">> = [];
+    for (let rank = 0; ids.length < MAX_LEXICAL_CANDIDATES; rank++) {
+      if (rank >= chunks.length && rank >= titleChunks.length) break;
+      const body = chunks.at(rank);
+      if (body) ids.push(body._id);
+      const title = titleChunks.at(rank);
+      if (title && ids.length < MAX_LEXICAL_CANDIDATES) ids.push(title._id);
+    }
+    return ids;
   },
 });
 

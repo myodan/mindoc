@@ -26,9 +26,11 @@ Use the **Web sources** button below a reply to browse its source links in the s
 ## Enable company knowledge
 
 1. Use an existing Convex deployment for the app; for self-hosted development, start the backend and dashboard with `docker compose up -d backend dashboard`. With the project's Convex and Vite environment configured, run `pnpm install` and `pnpm dev`.
-2. Have the first operator create an account and open **Knowledge**. Verify that person's identity separately and get their account ID from the approval screen. From the deployment operator's shell, explicitly select the intended deployment and run `pnpm exec convex run knowledgeAccess:bootstrap '{"userId":"<verified account ID>"}'`. The internal mutation is available only to a deployment operator and refuses to create another initial administrator once one exists.
+2. On a new deployment, have the intended administrator sign up before opening registration to others. The first account automatically gets full administrator access; later accounts require staff approval.
 3. Set `OPENAI_API_KEY` on the Convex deployment, and optionally `OPENAI_BASE_URL`. Knowledge indexing and answers are available when the key is configured. Use only a provider your organization has approved to receive **retrieved passages, indexed text, and questions**. The default endpoint is OpenAI; embeddings use `text-embedding-3-small` (1,536 dimensions).
 4. Open **Admin** (`/admin`) from the sidebar to manage documents, collections, departments, and users. A restricted collection is visible to approved staff who belong to any selected department or have direct access. An empty restricted policy grants access only to administrators. Direct grants are kept when a collection is switched to all approved staff. In **Users**, open an account's menu to edit its name and department memberships. User search and sorting apply to loaded accounts; use **Load more users** to expand the set. To resolve an indexing failure, correct its cause and retry, or upload a replacement. An optional effective date must be today or earlier (UTC).
+
+The library searches titles and passages with Convex Search. Company chat combines those keyword matches with semantic matches from Convex RAG, then cites the original document versions.
 
 In **Admin → Documents**, type a collection name in the collection picker to filter its options. The selected collection's document table shows the latest file, publication and indexing status, and available actions.
 
@@ -58,15 +60,15 @@ In a general chat, type `@` in the prompt and enter part of an uploaded filename
 
 ## File naming
 
-Use camelCase for Convex source and test filenames; Convex deployable modules cannot contain hyphens. Keep existing registered function paths stable because clients and scheduled jobs use them as addresses. Outside `convex/`, use kebab-case for source and test filenames. Preserve suffixes such as `.test.ts`, tool-required names, generated filenames, and conventional names such as `README.md`.
+Use camelCase for Convex source and test filenames; Convex deployable modules cannot contain hyphens. Keep existing registered function paths stable because clients and scheduled jobs use them as addresses. Outside `src/convex/`, use kebab-case for source and test filenames. Preserve suffixes such as `.test.ts`, tool-required names, generated filenames, and conventional names such as `README.md`.
 
 ## Frontend structure
 
-Put feature-owned code under `src/features/<feature>/`: UI in `components/`, feature hooks in `hooks/`, and supporting code in `lib/` when those folders are needed. Keep file-based route entry points in `src/routes/` and shared primitives in `src/components/ui/`. Shared hooks and utilities stay in `src/hooks/` and `src/lib/`. Keep Convex modules in `convex/` so function addresses stay stable.
+Put feature-owned code under `src/features/<feature>/`: UI in `components/`, feature hooks in `hooks/`, and supporting code in `lib/` when those folders are needed. Keep file-based route entry points in `src/routes/` and shared primitives in `src/components/ui/`. Shared hooks and utilities stay in `src/hooks/` and `src/lib/`. Convex loads functions from `src/convex/`, as configured in `convex.json`.
 
 ## Targeted checks
 
 ```sh
 pnpm typecheck
-pnpm exec vitest run convex/knowledgeAccess.test.ts convex/knowledgeParser.test.ts convex/knowledgeIntegration.test.ts
+pnpm exec vitest run src/convex/knowledgeAccess.test.ts src/convex/knowledgeParser.test.ts src/convex/knowledgeIntegration.test.ts
 ```

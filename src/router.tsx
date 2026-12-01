@@ -4,7 +4,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import { routerWithQueryClient } from "@tanstack/react-router-with-query";
 
-import { api } from "../convex/_generated/api";
+import { api } from "./convex/_generated/api";
 import * as m from "./paraglide/messages.js";
 import { routeTree } from "./route-tree.gen";
 

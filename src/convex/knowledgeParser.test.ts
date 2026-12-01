@@ -3,9 +3,9 @@
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 
+import { MAX_KNOWLEDGE_CHUNKS } from "./knowledgeConfig";
 import {
   KnowledgeParseError,
-  MAX_KNOWLEDGE_CHUNKS,
   MAX_KNOWLEDGE_FILE_BYTES,
   knowledgeFileFormat,
   parseKnowledgeDocument,

@@ -20,6 +20,9 @@ importers:
       '@convex-dev/auth':
         specifier: ^2.1.0
         version: 2.1.0(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.0(react@19.3.1))(hono@4.13.23)(prettier@3.10.1)(react@19.3.1)(zod@4.6.7)
+      '@convex-dev/rag':
+        specifier: ^0.7.9
+        version: 0.7.9(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(ai@7.0.184(zod@4.6.7))(convex-helpers@0.1.137(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.0(react@19.3.1))(hono@4.13.23)(prettier@3.10.1)(react@19.3.1)(zod@4.6.7))(convex@1.51.0(react@19.3.1))(hono@4.13.23)(prettier@3.10.1)(react@19.3.1)(zod@4.6.7)
       '@convex-dev/react-query':
         specifier: ^0.1.0
         version: 0.1.0(@tanstack/react-query@5.108.4(@types/react@19.3.3)(react@19.3.1))(convex@1.51.0(react@19.3.1))
@@ -495,6 +498,13 @@ packages:
     peerDependencies:
       convex: ^1.43.0
 
+  '@convex-dev/rag@0.7.9':
+    resolution: {integrity: sha512-4UKtCmIy3KU1/nsvMxq8APzk/EHFZXPV15rGyoW6W23jcH2YW5zlF1cpkibK87WL+gWgjmVafE1bGTfrfArk+A==}
+    peerDependencies:
+      ai: ^7.0.0
+      convex: ^1.46.0
+      convex-helpers: ^0.1.127
+
   '@convex-dev/rate-limiter@0.3.2':
     resolution: {integrity: sha512-+oBPsBfFbzdxiF/9XaaTQmVnvDlvEfg/c69/v8LxTbw4VLuiflIKlfnPQL8OS0azXQQ11hcPWHmU8ytFmHKDXA==}
     peerDependencies:
@@ -509,6 +519,12 @@ packages:
     peerDependencies:
       '@tanstack/react-query': ^5.0.0
       convex: ^1.29.3
+
+  '@convex-dev/workpool@0.4.16':
+    resolution: {integrity: sha512-QtR9lEidys0yGtjlbtJzhcC6RGxs4uICnewWZmiolDnUlX4Y8z5v4hGwDzON3TRDIzL3Pd/WPY/jXRKZnQW4Bg==}
+    peerDependencies:
+      convex: ^1.43.0
+      convex-helpers: ^0.1.94
 
   '@date-fns/tz@1.5.0':
     resolution: {integrity: sha512-lwYN/vDPeNRULcepoE/LO2Pgx+7/RV+S9ARfbc9lr2DtGkOD7pAiruHvbR1RX3Qyf6ja47EWJDMsNK5vK08DJg==}
@@ -5283,6 +5299,20 @@ snapshots:
       - eslint
       - supports-color
 
+  '@convex-dev/rag@0.7.9(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(ai@7.0.184(zod@4.6.7))(convex-helpers@0.1.137(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.0(react@19.3.1))(hono@4.13.23)(prettier@3.10.1)(react@19.3.1)(zod@4.6.7))(convex@1.51.0(react@19.3.1))(hono@4.13.23)(prettier@3.10.1)(react@19.3.1)(zod@4.6.7)':
+    dependencies:
+      '@convex-dev/workpool': 0.4.16(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex-helpers@0.1.137(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.0(react@19.3.1))(hono@4.13.23)(prettier@3.10.1)(react@19.3.1)(zod@4.6.7))(convex@1.51.0(react@19.3.1))(hono@4.13.23)(prettier@3.10.1)(react@19.3.1)(zod@4.6.7)
+      ai: 7.0.184(zod@4.6.7)
+      convex: 1.51.0(react@19.3.1)
+      convex-helpers: 0.1.137(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.0(react@19.3.1))(hono@4.13.23)(prettier@3.10.1)(react@19.3.1)(zod@4.6.7)
+    transitivePeerDependencies:
+      - '@standard-schema/spec'
+      - hono
+      - prettier
+      - react
+      - typescript
+      - zod
+
   '@convex-dev/rate-limiter@0.3.2(convex@1.51.0(react@19.3.1))(react@19.3.1)':
     dependencies:
       convex: 1.51.0(react@19.3.1)
@@ -5293,6 +5323,19 @@ snapshots:
     dependencies:
       '@tanstack/react-query': 5.108.4(@types/react@19.3.3)(react@19.3.1)
       convex: 1.51.0(react@19.3.1)
+
+  '@convex-dev/workpool@0.4.16(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex-helpers@0.1.137(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.0(react@19.3.1))(hono@4.13.23)(prettier@3.10.1)(react@19.3.1)(zod@4.6.7))(convex@1.51.0(react@19.3.1))(hono@4.13.23)(prettier@3.10.1)(react@19.3.1)(zod@4.6.7)':
+    dependencies:
+      '@convex-dev/batch-worker': 0.3.7(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.0(react@19.3.1))(hono@4.13.23)(prettier@3.10.1)(react@19.3.1)(zod@4.6.7)
+      convex: 1.51.0(react@19.3.1)
+      convex-helpers: 0.1.137(@standard-schema/spec@1.1.0)(@typescript/typescript6@6.0.2)(convex@1.51.0(react@19.3.1))(hono@4.13.23)(prettier@3.10.1)(react@19.3.1)(zod@4.6.7)
+    transitivePeerDependencies:
+      - '@standard-schema/spec'
+      - hono
+      - prettier
+      - react
+      - typescript
+      - zod
 
   '@date-fns/tz@1.5.0': {}
 
